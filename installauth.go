@@ -54,12 +54,15 @@ func (a *App) InstallAuth(svc *auth.Service) error {
 			auth.EnvSessionKey)
 	}
 
-	// The cookie name carries the environment prefix so that two applications
-	// on one host cannot read each other's sessions, and Secure follows the
-	// configuration, which is what makes a plain-HTTP deployment behind a
-	// TLS-terminating proxy an explicit choice rather than an accident.
+	// Both cookie names carry the environment prefix so that two
+	// applications on one host cannot read each other's sessions or stomp
+	// on each other's CSRF tokens, because the browser cookie jar is per
+	// host and ignores ports. Secure follows the configuration, which is
+	// what makes a plain-HTTP deployment behind a TLS-terminating proxy an
+	// explicit choice rather than an accident.
 	policy := auth.CookiePolicy{
 		Name:     prefixCookieName(a.Config.EnvPrefix, auth.DefaultCookieName),
+		CSRFName: prefixCookieName(a.Config.EnvPrefix, auth.DefaultCSRFName),
 		Secure:   a.Config.CookieSecure,
 		SameSite: http.SameSiteLaxMode,
 		Lifetime: svc.SessionLifetime(),

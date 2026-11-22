@@ -146,6 +146,25 @@ func renderedCSRF(r *http.Request) string {
 	return value
 }
 
+// csrfNameContextKey records the CSRF cookie name the service handling this
+// request uses, so that the cookie fallback in CSRF reads the same cookie the
+// service writes even when an application renamed it.
+type csrfNameContextKey struct{}
+
+// withCSRFCookieName records the CSRF cookie name in effect for a request.
+func withCSRFCookieName(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, csrfNameContextKey{}, name)
+}
+
+// csrfCookieNameFor returns the CSRF cookie name in effect for a request,
+// which is DefaultCSRFName for requests no service has handled yet.
+func csrfCookieNameFor(r *http.Request) string {
+	if name, _ := r.Context().Value(csrfNameContextKey{}).(string); name != "" {
+		return name
+	}
+	return DefaultCSRFName
+}
+
 // CSRF returns the token presented with a request: the header first, then the
 // form field, then the token minted for this request, then the cookie the
 // browser was given.
@@ -170,7 +189,7 @@ func CSRF(r *http.Request) string {
 	if v := renderedCSRF(r); v != "" {
 		return v
 	}
-	value, _ := cookieNamed(r, csrfCookieName)
+	value, _ := cookieNamed(r, csrfCookieNameFor(r))
 	return value
 }
 
@@ -221,6 +240,11 @@ func CSRFInput(r *http.Request) string {
 func (s *Service) CSRFMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Stamp the request with this service's CSRF cookie name so
+			// the package-level renderer reads the cookie this service
+			// actually uses.
+			r = r.WithContext(withCSRFCookieName(r.Context(), s.policy.CSRFName))
+
 			info := s.Info(r)
 
 			// A token is bound to whoever the request is authenticated as, or
@@ -245,7 +269,7 @@ func (s *Service) CSRFMiddleware() func(http.Handler) http.Handler {
 				return
 			}
 
-			needsToken := info.Via == ViaSession || cookiePresent(r, csrfCookieName)
+			needsToken := info.Via == ViaSession || cookiePresent(r, s.policy.CSRFName)
 			if !needsToken {
 				next.ServeHTTP(w, r)
 				return
@@ -287,7 +311,7 @@ func (s *Service) renderedCSRFContext(w http.ResponseWriter, r *http.Request, id
 // would carry a token bound to nobody and every submission after it would
 // fail.
 func (s *Service) ensureCSRFCookie(w http.ResponseWriter, r *http.Request, identity string) string {
-	if existing, ok := cookieNamed(r, csrfCookieName); ok {
+	if existing, ok := cookieNamed(r, s.policy.CSRFName); ok {
 		if csrfTokenValid(s.csrfKey, existing, identity, s.now()) {
 			return existing
 		}
@@ -302,7 +326,7 @@ func (s *Service) ensureCSRFCookie(w http.ResponseWriter, r *http.Request, ident
 		return ""
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     csrfCookieName,
+		Name:     s.policy.CSRFName,
 		Value:    token,
 		Path:     "/",
 		Domain:   s.policy.Domain,

@@ -39,8 +39,12 @@ const (
 	// purpose avoid reading each other's sessions.
 	DefaultCookieName = "session"
 
-	// CSRF_COOKIE is defined in csrf.go.
-	csrfCookieName = "csrf_token"
+	// DefaultCSRFName is the CSRF cookie name. The web core overrides it
+	// the same way it overrides the session cookie name, from the
+	// application's environment prefix: cookies are scoped per host and
+	// ignore the port, so two applications sharing a host that also share
+	// a cookie name share, and overwrite, each other's tokens.
+	DefaultCSRFName = "csrf_token"
 )
 
 // CookiePolicy describes the cookies this package sets.
@@ -53,6 +57,11 @@ const (
 type CookiePolicy struct {
 	// Name is the session cookie name. Empty means DefaultCookieName.
 	Name string
+
+	// CSRFName is the CSRF cookie name. Empty means DefaultCSRFName. It is
+	// per-application for the same reason the session name is: the browser
+	// cookie jar is per host, not per application.
+	CSRFName string
 
 	// Domain scopes the cookie to a domain and its subdomains. Empty, which
 	// is the default, means the exact host that set it: the narrower
@@ -80,6 +89,9 @@ func (p CookiePolicy) withDefaults() CookiePolicy {
 	if p.Name == "" {
 		p.Name = DefaultCookieName
 	}
+	if p.CSRFName == "" {
+		p.CSRFName = DefaultCSRFName
+	}
 	if p.Lifetime <= 0 {
 		p.Lifetime = DefaultSessionLifetime
 	}
@@ -94,8 +106,10 @@ func (p CookiePolicy) withDefaults() CookiePolicy {
 func (p CookiePolicy) validate() error {
 	var errs []error
 
-	if p.Name == "" || strings.ContainsAny(p.Name, " \t\";,\\") {
-		errs = append(errs, fmt.Errorf("cookie name %q is not usable", p.Name))
+	for _, name := range []string{p.Name, p.CSRFName} {
+		if name == "" || strings.ContainsAny(name, " \t\";,\\") {
+			errs = append(errs, fmt.Errorf("cookie name %q is not usable", name))
+		}
 	}
 	if p.SameSite == http.SameSiteNoneMode && !p.Secure {
 		// Rejected rather than quietly downgraded: the only reason to ask
@@ -301,7 +315,7 @@ func envHasSessionKey(lookup envLookup) bool {
 func (s *Service) CookieName() string { return s.policy.Name }
 
 // CSRFName returns the CSRF cookie name in effect.
-func (s *Service) CSRFName() string { return csrfCookieName }
+func (s *Service) CSRFName() string { return s.policy.CSRFName }
 
 // SessionLifetime returns how long a session stays valid.
 func (s *Service) SessionLifetime() time.Duration { return s.policy.Lifetime }

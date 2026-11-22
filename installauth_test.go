@@ -170,6 +170,20 @@ func TestCookieNameCarriesEnvPrefix(t *testing.T) {
 	}
 }
 
+func TestCSRFNameCarriesEnvPrefix(t *testing.T) {
+	svc := newCoreAuthService(t)
+	if got := svc.CSRFName(); got != "csrf_token" {
+		t.Fatalf("before install, CSRF name = %q, want the package default", got)
+	}
+
+	a := newTestApp(t)
+	installAuth(t, a, svc)
+
+	if got := svc.CSRFName(); got != "testapp_csrf_token" {
+		t.Errorf("CSRF name = %q, want it prefixed so applications on one host do not share tokens", got)
+	}
+}
+
 func TestCookieNameUnprefixedAtDefaultPrefix(t *testing.T) {
 	svc := newCoreAuthService(t)
 	installAuth(t, newTestApp(t, WithEnvPrefix("WEBAPP")), svc)

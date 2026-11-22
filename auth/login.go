@@ -59,7 +59,7 @@ func (s *Service) Issue(w http.ResponseWriter, u User) error {
 func (s *Service) ClearSession(w http.ResponseWriter) {
 	clearSession(w, s.cookieOptions())
 	http.SetCookie(w, &http.Cookie{
-		Name:     csrfCookieName,
+		Name:     s.policy.CSRFName,
 		Value:    "",
 		Path:     "/",
 		Domain:   s.policy.Domain,

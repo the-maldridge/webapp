@@ -43,7 +43,7 @@ func csrfCookieValue(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == csrfCookieName {
+		if c.Name == DefaultCSRFName {
 			return c.Value
 		}
 	}
@@ -209,7 +209,7 @@ func TestUnknownBearerCredentialStillNeedsToken(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/things", nil)
 	req.Header.Set("Authorization", "Bearer nonsense")
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "garbage"})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: "garbage"})
 
 	rec := serve(svc.CSRFMiddleware()(okHandler("ok")), req)
 	if rec.Code != http.StatusForbidden {
@@ -223,7 +223,7 @@ func TestAnonymousUnsafeWithCookieIsChecked(t *testing.T) {
 	// The login form's protection: the browser that was served the page has
 	// the cookie, an attacker's cross-site form cannot read it.
 	req := httptest.NewRequest(http.MethodPost, "/login", nil)
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "forged"})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: "forged"})
 
 	rec := serve(svc.CSRFMiddleware()(okHandler("ok")), req)
 	if rec.Code != http.StatusForbidden {
@@ -245,7 +245,7 @@ func TestLoginFormTokenIsAcceptedAnonymously(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/login", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withFormBody(req, "username=ada&csrf_token="+url.QueryEscape(token))
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: token})
 
 	rec := serve(svc.CSRFMiddleware()(okHandler("ok")), req)
 	if rec.Code != http.StatusOK {
@@ -260,7 +260,7 @@ func TestCSRFCookieAttributes(t *testing.T) {
 	}
 
 	rec := serve(svc.CSRFMiddleware()(okHandler("ok")), httptest.NewRequest(http.MethodGet, "/", nil))
-	cookie := responseCookie(t, rec, csrfCookieName)
+	cookie := responseCookie(t, rec, DefaultCSRFName)
 
 	if cookie.HttpOnly {
 		t.Error("the CSRF cookie must be readable by scripts on purpose")
@@ -291,7 +291,7 @@ func TestIdentityChangeRemintsCSRFCookie(t *testing.T) {
 	}
 
 	req := csrfSessionRequest(t, http.MethodGet, "/", "ada")
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: anonymous})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: anonymous})
 
 	rec := serve(svc.CSRFMiddleware()(okHandler("ok")), req)
 	fresh := csrfCookieValue(t, rec)
@@ -311,7 +311,7 @@ func TestValidCSRFCookieIsNotReplaced(t *testing.T) {
 
 	token := newCSRFFor(t, svc, "ada")
 	req := csrfSessionRequest(t, http.MethodGet, "/", "ada")
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: token})
 
 	rec := serve(svc.CSRFMiddleware()(okHandler("ok")), req)
 	if got := csrfCookieValue(t, rec); got != "" {
@@ -339,7 +339,7 @@ func TestCSRFInputEscapesToken(t *testing.T) {
 	token := newCSRFFor(t, svc, "ada")
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: token})
 
 	input := CSRFInput(req)
 	if !strings.Contains(input, `name="csrf_token"`) {
@@ -386,7 +386,7 @@ func TestRenderedPageSeesMintedToken(t *testing.T) {
 	// a page cannot copy is a token nobody can submit.
 	submit := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("csrf_token="+url.QueryEscape(token)))
 	submit.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	submit.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	submit.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: token})
 	if got := serve(svc.CSRFMiddleware()(okHandler("ok")), submit); got.Code != http.StatusOK {
 		t.Fatalf("submitting the rendered token = %d, want 200", got.Code)
 	}
@@ -403,7 +403,7 @@ func TestMintedTokenDoesNotSatisfyVerification(t *testing.T) {
 	// one this server put in the request context for rendering, and that must
 	// not be treated as client-supplied.
 	req := httptest.NewRequest(http.MethodPost, "/things", nil)
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: newCSRFFor(t, svc, "")})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: newCSRFFor(t, svc, "")})
 	req = req.WithContext(withRenderedCSRF(req.Context(), newCSRFFor(t, svc, "")))
 
 	if rec := serve(svc.CSRFMiddleware()(okHandler("ok")), req); rec.Code != http.StatusForbidden {
@@ -503,22 +503,22 @@ func TestCSRFTokenExpiryGrace(t *testing.T) {
 
 func TestCookieNamedRejectsDuplicates(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "first"})
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "second"})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: "first"})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: "second"})
 
-	if value, ok := cookieNamed(req, csrfCookieName); ok {
+	if value, ok := cookieNamed(req, DefaultCSRFName); ok {
 		t.Fatalf("cookieNamed = %q, want not-found for a duplicate pair", value)
 	}
-	if !cookiePresent(req, csrfCookieName) {
+	if !cookiePresent(req, DefaultCSRFName) {
 		t.Error("cookiePresent answers \"is a browser in play\", and the answer is yes")
 	}
 }
 
 func TestCookieNamedReturnsSingleValue(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "only"})
+	req.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: "only"})
 
-	value, ok := cookieNamed(req, csrfCookieName)
+	value, ok := cookieNamed(req, DefaultCSRFName)
 	if !ok || value != "only" {
 		t.Fatalf("cookieNamed = %q, %v", value, ok)
 	}
@@ -536,9 +536,9 @@ func TestTokenSurvivesCookieRoundTrip(t *testing.T) {
 
 	token := newCSRFFor(t, svc, "ada")
 	rec := httptest.NewRecorder()
-	http.SetCookie(rec, &http.Cookie{Name: csrfCookieName, Value: token})
+	http.SetCookie(rec, &http.Cookie{Name: DefaultCSRFName, Value: token})
 
-	parsed := responseCookie(t, rec, csrfCookieName)
+	parsed := responseCookie(t, rec, DefaultCSRFName)
 	if parsed.Value != token {
 		t.Fatalf("cookie round trip changed the token:\n got %q\nwant %q", parsed.Value, token)
 	}
@@ -555,5 +555,60 @@ func TestCSRFMiddlewareLeavesOtherRequestsAlone(t *testing.T) {
 	rec := serve(svc.CSRFMiddleware()(okHandler("payload")), httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Body.String() != "payload" {
 		t.Fatalf("body = %q", rec.Body.String())
+	}
+}
+
+func TestCSRFCookieNameIsConfigurable(t *testing.T) {
+	svc := newTestService(t)
+	if err := svc.SetCookiePolicy(CookiePolicy{CSRFName: "wardrobe_csrf"}); err != nil {
+		t.Fatalf("SetCookiePolicy: %v", err)
+	}
+	if got := svc.CSRFName(); got != "wardrobe_csrf" {
+		t.Fatalf("CSRFName() = %q, want the configured name", got)
+	}
+
+	// The minted cookie arrives under the configured name and the default
+	// name stays out of the jar, which is the whole point of configuring
+	// it: two applications on one host.
+	rec := serve(svc.CSRFMiddleware()(okHandler("ok")), httptest.NewRequest(http.MethodGet, "/", nil))
+	var named, defaulted bool
+	for _, c := range rec.Result().Cookies() {
+		switch c.Name {
+		case "wardrobe_csrf":
+			named = c.Value != ""
+		case DefaultCSRFName:
+			defaulted = true
+		}
+	}
+	if !named || defaulted {
+		t.Errorf("issued cookies = %v, want only a non-empty wardrobe_csrf", rec.Result().Cookies())
+	}
+
+	// Whether a token is required is judged by the presence of the
+	// configured cookie: an anonymous POST carrying the old default name
+	// is not a form submission this service issued, while one carrying the
+	// configured name is, and needs the matching token.
+	anon := httptest.NewRequest(http.MethodPost, "/", nil)
+	anon.AddCookie(&http.Cookie{Name: DefaultCSRFName, Value: "whatever"})
+	if rec := serve(svc.CSRFMiddleware()(okHandler("ok")), anon); rec.Code != http.StatusOK {
+		t.Errorf("anonymous POST carrying only the default cookie name = %d, want pass-through; presence is judged on the configured name", rec.Code)
+	}
+	anon = httptest.NewRequest(http.MethodPost, "/", nil)
+	anon.AddCookie(&http.Cookie{Name: "wardrobe_csrf", Value: "whatever"})
+	if rec := serve(svc.CSRFMiddleware()(okHandler("ok")), anon); rec.Code == http.StatusOK {
+		t.Error("anonymous POST carrying the configured cookie name passed without a token; the renamed cookie must still demand one")
+	}
+
+	// The package-level renderer reads the cookie under the name the
+	// request was stamped with, and the default when nothing stamped it.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: "wardrobe_csrf", Value: "token-under-new-name"})
+	req = req.WithContext(withCSRFCookieName(req.Context(), "wardrobe_csrf"))
+	if got := CSRF(req); got != "token-under-new-name" {
+		t.Errorf("CSRF(r) with the stamped name = %q, want the renamed cookie's value", got)
+	}
+	stamped := CSRF(httptest.NewRequest(http.MethodGet, "/", nil))
+	if stamped != "" {
+		t.Errorf("CSRF(r) on an unstamped request = %q, want empty", stamped)
 	}
 }

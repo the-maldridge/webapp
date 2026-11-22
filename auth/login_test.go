@@ -423,7 +423,7 @@ func TestClearSessionExpiresBothCookies(t *testing.T) {
 		t.Errorf("session cookie MaxAge = %d, want it to expire", session.MaxAge)
 	}
 
-	csrf, ok := names[csrfCookieName]
+	csrf, ok := names[DefaultCSRFName]
 	if !ok {
 		t.Fatal("the CSRF cookie should be cleared too")
 	}

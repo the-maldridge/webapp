@@ -11,6 +11,22 @@ the old and new signatures.
 
 ## Unreleased
 
+### Added
+
+- `auth.CookiePolicy.CSRFName` names the CSRF cookie per application. It defaults
+  to `auth.DefaultCSRFName` (`csrf_token`), which is the unchanged name for
+  anything that does not set it. The name matters because the browser's cookie
+  jar is keyed by host and ignores ports: two applications on one host, even on
+  different ports, overwrite each other's `csrf_token` cookie, and the second one
+  to answer fails every state-changing request from the first. `InstallAuth` now
+  derives the CSRF cookie name from the environment prefix the same way it
+  derives the session cookie name, so a prefixed application issues
+  `<prefix>_csrf_token` and two applications on one host stop colliding. The
+  form field that carries the token stays `csrf_token`; only the cookie is
+  renamed. An application that read the cookie under its literal name while
+  running with a prefix must now read the prefixed name; the `auth.CSRF(request)`
+  helper handles either without change.
+
 ## v0.0.2 - 2026-11-14
 
 ### Changed

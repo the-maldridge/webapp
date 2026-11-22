@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/the-maldridge/webapp/auth"
 )
 
 // origin is the URL a test application pretends to live at.
@@ -221,11 +223,19 @@ func (a *App) do(method, path, contentType string, body io.Reader) *http.Respons
 // A token appears when a response has offered one, which the framework does on
 // any page containing a form. A test that needs one before its first request,
 // to submit to a handler that answers no page, should issue a GET first.
+//
+// The cookie is looked up under the name the installed service issues, which
+// InstallAuth derives from the environment prefix; without a service the
+// default name is the only one that can appear.
 func (a *App) CSRFToken() string {
 	a.T.Helper()
 
+	name := auth.DefaultCSRFName
+	if a.Auth != nil {
+		name = a.Auth.CSRFName()
+	}
 	for _, c := range a.jar().Cookies(baseURL("/")) {
-		if c.Name == "csrf_token" {
+		if c.Name == name {
 			return c.Value
 		}
 	}
