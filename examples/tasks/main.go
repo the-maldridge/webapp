@@ -20,6 +20,9 @@
 //
 // Then open http://localhost:8080 and sign in. See README.md for the rest of the
 // configuration, including how to run it against PostgreSQL.
+//
+// Attachments are stored under the directory named by TASKS_BLOB_DIR, which
+// defaults to "blobstore" beside the working directory.
 package main
 
 import (
@@ -115,6 +118,14 @@ func options() []webapp.Option {
 	opts := []webapp.Option{
 		webapp.WithEnvPrefix("TASKS"),
 		webapp.WithSiteTitle("Tasks"),
+
+		// The example accepts file uploads, so it raises the request-body
+		// limit above DefaultMaxBodyBytes, which is sized for text forms.
+		// The limit is a whole-application number and cannot be lifted per
+		// route after the fact: by the time a handler runs, the body is
+		// already capped. The headroom over the module's own per-file cap
+		// (5 MiB) is the multipart framing around the file.
+		webapp.WithMaxBodyBytes(8 << 20),
 	}
 
 	if debug := strings.TrimSpace(os.Getenv(EnvTemplateDebug)); debug != "" {

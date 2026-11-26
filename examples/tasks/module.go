@@ -12,6 +12,8 @@ import (
 
 	"github.com/the-maldridge/webapp"
 	"github.com/the-maldridge/webapp/auth"
+	"github.com/the-maldridge/webapp/blob"
+	"github.com/the-maldridge/webapp/blob/catalog"
 	"github.com/the-maldridge/webapp/db"
 	"gorm.io/gorm"
 )
@@ -65,6 +67,11 @@ var staticFS embed.FS
 type tasks struct {
 	app *webapp.App
 	db  *db.DB
+
+	// blobs is the attachment store: the filesystem backend with a
+	// catalog row per object, so "what exists" is a query and not a
+	// directory walk.
+	blobs *catalog.Catalog
 }
 
 // newTasks builds the module. It reports failure as an error rather than
@@ -74,7 +81,15 @@ func newTasks(s *webapp.Scope) (any, error) {
 	if s.DB() == nil {
 		return nil, errors.New("the tasks module needs a database")
 	}
-	return &tasks{app: s.App(), db: s.DB()}, nil
+	store, err := blob.NewFS(blobDir())
+	if err != nil {
+		return nil, fmt.Errorf("tasks: attachments: %w", err)
+	}
+	blobs, err := catalog.New(store, s.DB())
+	if err != nil {
+		return nil, fmt.Errorf("tasks: attachments catalog: %w", err)
+	}
+	return &tasks{app: s.App(), db: s.DB(), blobs: blobs}, nil
 }
 
 // The capability assertions. A capability the module thinks it has but lost to a
@@ -109,6 +124,9 @@ func (m *tasks) Routes(r webapp.Router) {
 		r.Post("/{id}/edit", m.gated(permEdit, m.editSubmit))
 		r.Post("/{id}/complete", m.gated(permEdit, m.complete))
 		r.Post("/{id}/delete", m.gated(permDelete, m.destroy))
+
+		r.Post("/{id}/attach", m.gated(permEdit, m.attachSubmit))
+		r.Get("/attachments/*", m.gated(permView, m.serveAttachment))
 	})
 }
 
@@ -146,7 +164,7 @@ func (m *tasks) Nav() []webapp.NavItem {
 // Models contributes the table. Naming it here is what puts the table in the
 // schema before the first request, including when the module is loaded for the
 // first time into a database that already exists.
-func (m *tasks) Models() []any { return []any{Task{}} }
+func (m *tasks) Models() []any { return []any{Task{}, catalog.Blob{}} }
 
 // Migrate runs on every boot, after the model has synced.
 //
@@ -270,7 +288,11 @@ func (m *tasks) editForm(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	m.form(w, r, task, m.editURL(task), true, nil)
+	files, err := m.attachments(r, task)
+	if err != nil {
+		return err
+	}
+	m.form(w, r, task, m.editURL(task), true, webapp.Context{"attachments": files})
 	return nil
 }
 
@@ -398,7 +420,15 @@ func (m *tasks) claim(r *http.Request) (*Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	return m.claimByID(r, id)
+}
 
+// claimByID is claim with the identifier already in hand. It exists because
+// an attachment key names its task, and the route that serves attachments
+// must reach the same ownership decision through the same code as the route
+// that uploads them: two copies of that decision are two things that can
+// disagree about who may read a file.
+func (m *tasks) claimByID(r *http.Request, id uint64) (*Task, error) {
 	task, err := db.G[Task](m.db).Where("id = ?", id).First(r.Context())
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

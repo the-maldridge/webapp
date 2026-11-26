@@ -33,3 +33,9 @@ require (
 	gorm.io/driver/postgres v1.6.3 // indirect
 	gorm.io/driver/sqlite v1.6.0 // indirect
 )
+
+// Development resolves the framework from this checkout: the blob packages are
+// not in the published v0.0.2, and the example demonstrates them. Drop this
+// directive when re-pinning to a release, the same way blob/s3's replace is
+// dropped at its release.
+replace github.com/the-maldridge/webapp => ..

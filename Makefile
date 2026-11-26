@@ -7,8 +7,10 @@ GO ?= go
 
 # Modules to check. The example application is a module of its own, because it
 # depends on a theme and a theme depends on the framework; listing both here is what
-# keeps an example that does not compile from surviving a release.
-MODULES := . examples
+# keeps an example that does not compile from surviving a release. blob/s3 is a
+# module of its own for the opposite reason: it pulls the S3 client, and that
+# dependency tree belongs to the deployments that use it, not to the framework core.
+MODULES := . examples blob/s3
 
 .PHONY: all generate fmt vet build test race tidy clean
 

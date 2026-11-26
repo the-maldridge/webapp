@@ -210,3 +210,31 @@
 .task-stat dd { margin: 0; font-size: 1.6rem; }
 
 .task-action { margin: 0; }
+
+.task-attachments { margin-top: calc(var(--task-space) * 2); }
+
+.task-attachments-heading { font-size: 1.1rem; margin: 0 0 calc(var(--task-space) / 2); }
+
+.task-attachment-list {
+  margin: 0 0 var(--task-space);
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--task-line);
+  border-radius: var(--task-radius);
+}
+
+.task-attachment {
+  display: flex;
+  align-items: baseline;
+  gap: var(--task-space);
+  padding: calc(var(--task-space) * 0.5) var(--task-space);
+  border-top: 1px solid var(--task-line);
+}
+
+.task-attachment:first-child { border-top: 0; }
+
+.task-attachment-size {
+  margin-left: auto;
+  color: var(--task-muted);
+  font-size: 0.8em;
+}

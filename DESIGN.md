@@ -94,6 +94,9 @@ webapp/themetest/      the theme contract, runnable from a theme's own test suit
 webapp/theme/builtin/  default theme: base and login templates, error pages, nav fragment, static assets
 webapp/webapptest/     test applications: disposable database, real auth, handler-driven client
 webapp/testas/         identity stamped onto a request, for handlers tested alone
+webapp/blob/           binary objects: store contract, key grammar, filesystem backend, upload/serve handlers
+webapp/blob/catalog/   database inventory over any store: key uniqueness, search, reconciliation
+webapp/blob/s3/        S3-compatible backend, a module of its own so the S3 client stays out of the core
 webapp/internal/       code shared between the core and its own default theme
 examples/tasks/        a complete application built on the framework, in its own module
 ```
@@ -1252,4 +1255,123 @@ Closed since the design was written:
 - ~~How a database-backed backend gets a handle through an argument-less mechanism factory.~~ It
   does not use a factory: the service is constructed with the handle, and the mechanism chain
   replaced the registry indirection that had the problem. See §7.6.
+
+## 16. Blobs (`webapp/blob`)
+
+Applications accumulate files: avatars, attachments, exported reports, the occasional video. The
+package exists because the wrong way to do this is load-bearing in exactly the places people
+discover it late — a handler that `io.ReadAll`s a request body turns a 200-line feature into a
+denial of service with a 4 GB `curl` — and the right way is the same every time, which makes it
+framework work.
+
+It is a building block, not a module: no templates, no navigation entry, no toggle, nothing that
+renders. A file feature is an application feature; what ships is the plumbing that never gets
+written the same way twice, plus the parts that must not be written by hand at all because they
+are where the attacks live.
+
+### 16.1 The store contract
+
+A `blob.Store` is four methods — `Put`, `Get`, `Stat`, `Delete` — streaming on both sides. The
+streaming is the point: an upload is a reader that must never be buffered whole, and a download
+is a reader the serve path streams through, so the same code serves a 4 KB favicon and a 4 GB
+video. `List` is deliberately absent: it is the one operation whose cost is unbounded, the backends
+differ on it most, and the applications that think they need it almost always want the catalog's
+indexed `Search` instead.
+
+The invariants the contract pins down, chosen because backends that differ on them produce
+different bugs:
+
+- A missing key is `fs.ErrNotExist` from every method, so one `errors.Is` works everywhere,
+  including against standard-library tooling.
+- `Put` with an empty key generates one and returns it; every other use of a key requires it to
+  pass the grammar in `ValidateKey`.
+- `Put` that fails — size limit, backend error, canceled context — leaves nothing observable:
+  either the previous object is intact or the key is absent. Backends achieve this by writing
+  under a temporary name and renaming into place; callers must never see a half-written object.
+- Metadata comes back with the bytes (`Get` returns an `Object`, not a reader), because every
+  serve decision is derived from that metadata, and an API that returns them separately lets a
+  caller stream the body having skipped the part that decides whether rendering it is safe.
+
+`PutOptions` separates the derived from the claimed: `SHA256`, `Size`, and the served
+`ContentType` are computed from the bytes on the way in, while `Filename` and `DeclaredType` are
+the uploader's story, stored as evidence and never used to address a path or decide a render.
+That split is the whole defense against the two classic upload bugs — a filename that escapes a
+directory and a `Content-Type` of `text/html` on something the uploader calls a PNG.
+
+The filesystem backend stores under `os.Root`, so a broken symlink or a hostile key cannot walk
+outside the root even if the grammar were bypassed; metadata lives in a sidecar JSON file rather
+than extended attributes, which are silently unavailable on some filesystems and invisible to
+backups. Both write through a temporary file, `fsync`, and rename; the sidecar is written after
+the object, with a rollback on failure, because a stale sidecar beside a fresh object is a lie,
+and an orphan is just garbage.
+
+### 16.2 Upload and serve
+
+`PutHandler` streams `multipart` directly from the request body. It never calls
+`ParseMultipartForm`, because the standard implementation buffers the first 10 MB of every file
+in memory and the rest on disk, which is exactly the buffering this package exists to avoid. Text
+fields accumulate under a memory budget until the first file part, so a `KeyFunc` can see form
+context; a file part streams through a size limiter that trips `ErrTooLarge` the instant the
+declared object crosses the cap, mid-stream, rather than after. If any part fails, parts
+committed earlier in the request are deleted — rollback is best-effort, and a rollback failure is
+logged, because leaked storage is a smaller emergency than a lost upload.
+
+`ServeHandler` is allowlist-first. Nothing is rendered inline unless its sniffed type is on the
+inline allowlist — the default holds images, video, audio, plain text, and PDF, and pointedly not
+`image/svg+xml`, which is a scripting container wearing an image's clothes. Everything else gets
+`Content-Disposition: attachment` with an RFC 6266/5987-encoded filename, so the upload directory
+is never a hosted pages directory even if a browser caches a wrong guess. `X-Content-Type-Options:
+nosniff` is always set. ETags come from the stored SHA-256, and seekable backends hand the object
+to `http.ServeContent`, which gives Range, conditional, and HEAD handling for free; non-seekable
+backends stream with a Content-Length and skip the body for HEAD.
+
+`KeyFunc` decides keys and can refuse: returning a `Problem` answers the request with the status
+and message the application named, which is the loud failure a missing form field deserves. It
+sees only the text fields that arrived before its file part — the wire has not delivered the rest,
+the same constraint S3's own POST forms impose — so the form renders its context fields first.
+
+### 16.3 The catalog
+
+`blob/catalog` is a decorator that keeps a database row per object, making files queryable without
+the storage backend acquiring SQL knowledge. It is a `blob.Store` itself, so swapping it in under
+a `Service` is the whole integration, and it declares `Models()` so it registers with
+`WithComponent` like anything else.
+
+A file store and a database share no transaction, so the catalog promises convergence rather than
+atomicity, and every window fails in the safe direction. Put reserves the key by inserting the row
+first — the unique index makes it the arbiter, so racing uploads pick exactly one winner before
+either has streamed bytes — and a write that then fails removes the reservation. Delete removes
+the object before the row: a row whose bytes are gone is a visible 404 that `Reconcile` cleans
+up, while bytes whose row is gone are storage nobody can find. Get and Stat consult the store
+first, so reserved-but-unwritten rows are invisible from outside; `Reconcile` closes gaps created
+by whoever bypassed the catalog. Reads degrade (a database blip enriches nothing and changes
+nothing); writes never do.
+
+### 16.4 `blob/s3`
+
+The S3 backend is a module of its own — `github.com/the-maldridge/webapp/blob/s3` — so minio-go's
+dependency tree belongs only to deployments that talk to S3, not to every application that imports
+the framework. The same replace-and-pin discipline as the examples module applies; a release cuts
+the framework tag first, then this module against it.
+
+S3 has no sidecar, so metadata rides in `x-amz-meta-*` keys. The digest is the interesting case:
+an object of unknown length streams up in one pass, so the SHA-256 is not knowable until after the
+request that could carry it has been sent — the digest is attached afterwards with a server-side
+metadata self-copy. A failed attach leaves a complete, servable object with no persisted digest
+and a warning in the log; failing the completed upload instead would force a multi-gigabyte
+resend for a cosmetic loss. Deletion probes with a Stat first because S3 deletes are idempotent
+and the contract is not. Presigned GET is the reason to pick this backend for large media;
+presigned PUT is offered with its caveat recorded honestly — no size cap is enforceable through
+it.
+
+`blobtest.RunStoreContract` is the conformance suite every backend runs — twelve rules from
+roundtrip to concurrent-put to rollback — against real storage: SQLite-backed filesystem in the
+core's own tests, and a live bucket behind an environment gate for `blob/s3`. A backend that
+passes the contract can be swapped in without re-auditing the handlers.
+
+Two integration notes carry across both handlers. The framework's global request-body limit sits
+in front of `PutHandler` and must be raised for the upload route — `MaxFileBytes` bounds each
+file, not the request, and whatever caps bodies must not cap below what the service accepts. And
+`blob` is not a module in §9's sense: no `ModuleInfo`, no templates, no navigation — an
+application that needs files imports it the way it imports `db`.
 

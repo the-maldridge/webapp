@@ -27,6 +27,28 @@ the old and new signatures.
   running with a prefix must now read the prefixed name; the `auth.CSRF(request)`
   helper handles either without change.
 
+- `webapp/blob`, a building block for storing and serving binary objects. It is
+  not a module: no templates, no navigation, nothing that renders — an
+  application that accumulates files imports it the way it imports `db`. The
+  core is a streaming store contract (`Put`, `Get`, `Stat`, `Delete`, with an
+  optional presigner) that never buffers a whole object, plus upload and serve
+  handlers built on it. Uploaded bytes are hashed and type-sniffed on the way in,
+  and only those derived values are trusted on the way out: the served
+  `Content-Type` comes from the stored bytes, files render inline only when their
+  sniffed type is on an explicit allowlist (`image/svg+xml` deliberately absent),
+  everything else arrives as an attachment with `X-Content-Type-Options: nosniff`.
+  Keys are validated against a grammar that rejects traversal and hidden
+  sidecar-shaped names, and the filesystem backend layers `os.Root` on top so the
+  upload directory cannot become a hosted-pages directory. Ships with the
+  filesystem backend, a `blob/catalog` decorator that keeps a queryable database
+  inventory over any store (key uniqueness, search, `Reconcile`), and a
+  `blobtest` conformance suite every backend can run. See DESIGN §16.
+
+- `github.com/the-maldridge/webapp/blob/s3`, an S3-compatible blob backend in a
+  module of its own so the object-store client stays out of the framework's
+  dependency tree. Applications import it directly; `blobtest` covers it against a
+  real bucket behind an environment gate.
+
 ## v0.0.2 - 2026-11-14
 
 ### Changed

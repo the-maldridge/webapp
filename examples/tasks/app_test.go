@@ -31,6 +31,11 @@ import (
 func app(t *testing.T) *webapptest.App {
 	t.Helper()
 
+	// Attachments go to a directory of their own per test: the storage is
+	// as real as the database is, and isolation and a clean checkout both
+	// come from pointing it at a temporary directory.
+	t.Setenv(EnvBlobDir, t.TempDir())
+
 	a := webapptest.NewApp(t)
 	a.InstallAuth()
 	routes(a.App)

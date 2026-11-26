@@ -31,7 +31,12 @@ depends on a theme that depends on the framework; inlining it would close a cycl
 ## Module graph
 
 - `github.com/the-maldridge/webapp` — this repository: `webapp`, `db`, `auth`,
-  `tmpl`, `themetest`, `webapptest`, `testas`, `theme/builtin`, `internal`.
+  `tmpl`, `themetest`, `webapptest`, `testas`, `theme/builtin`, `internal`,
+  `blob`, `blob/catalog`, `blob/blobtest`.
+- `github.com/the-maldridge/webapp/blob/s3` — the S3-compatible blob backend,
+  own module: minio-go belongs to deployments that use buckets, not to every
+  application that imports the framework. Release order is root first, then
+  this module against the tag.
 - `github.com/the-maldridge/webapp/examples` — the example application, own module.
 - `github.com/the-maldridge/webapp-bulma` — the Bulma theme, **a different repo**.
   Its templates and vendored CSS are not findable from this checkout.
@@ -54,6 +59,7 @@ published version.
 | Add a page or handler | `go doc github.com/the-maldridge/webapp.App.View`, then DESIGN §4, §8.1, §10 |
 | Guard a route | `go doc github.com/the-maldridge/webapp.Router.Guard`, then DESIGN §7.3, §7.4 |
 | Add a module | DESIGN §9 and `go doc github.com/the-maldridge/webapp.ModuleInfo` |
+| Add file upload/serve | `go doc github.com/the-maldridge/webapp/blob`, then DESIGN §16 |
 | Add an auth mechanism | `go doc github.com/the-maldridge/webapp/auth.WithMechanism` and `...auth.Service.TokenMechanisms`, then DESIGN §7.6 |
 | Query or migrate | `go doc github.com/the-maldridge/webapp/db`, then DESIGN §6 |
 | Write a test | `go doc github.com/the-maldridge/webapp/webapptest` and `.../testas`, then DESIGN §13 |
@@ -103,6 +109,15 @@ Models must be registered before the database opens: `WithComponent`,
 `RegisterComponent`, or `auth.Service.Models()`. `App.InstallAuth` runs after
 `New` and before routes; guards resolve the service per request, which is why that
 ordering is not a bug.
+
+Blob serving is inline-by-allowlist, not deny-by-list: `ServeHandler` sends
+`Content-Disposition: attachment` unless the object's sniffed type is on the inline
+list, and `X-Content-Type-Options: nosniff` on every response. `image/svg+xml` is
+kept off the default list on purpose — it is a scripting container wearing an image's
+MIME type. The serve path answers 404, never 400, for a malformed key: a 400 would
+make the endpoint an oracle for the key grammar. The framework's global request-body
+limit sits in front of `PutHandler` and must be raised for the upload route, since
+`WithMaxFileBytes` bounds each file, not the request.
 
 ## Don'ts
 
