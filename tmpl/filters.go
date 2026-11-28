@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/flosch/pongo2/v6"
 )
@@ -44,6 +45,7 @@ func init() {
 	register("keyValue", filterKeyValue)
 	register("pluralizeEN", filterPluralizeEN)
 	register("hasPermission", filterHasPermission)
+	register("datetime", filterDatetime)
 }
 
 func register(name string, fn pongo2.FilterFunction) {
@@ -217,4 +219,49 @@ func filterHasPermission(in *pongo2.Value, param *pongo2.Value) (*pongo2.Value, 
 		}
 	}
 	return pongo2.AsValue(checker.HasPermission(param.String())), nil
+}
+
+// DefaultDatetimeLayout is the layout the datetime filter uses when the
+// template names none.
+const DefaultDatetimeLayout = "2006-01-02 15:04"
+
+// filterDatetime formats a timestamp in the process's local zone.
+//
+// {{ t|datetime }} renders with DefaultDatetimeLayout; {{ t|datetime:"15:04" }}
+// takes a Go layout. It exists because pongo2's own date filter accepts only a
+// time.Time, while a nullable timestamp column is a *time.Time; that filter
+// fails at render time, and only once the value is non-nil, which is the
+// failure most likely to reach production unseen.
+//
+// A nil pointer, a nil value, and the zero time all render as the empty
+// string: "never" is the template's word to choose, with {% if %}. The zone is
+// the process's (TZ), not something configured here, because the filter
+// registry is process-global and a filter must not read mutable state.
+func filterDatetime(in *pongo2.Value, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
+	layout := DefaultDatetimeLayout
+	if param != nil && !param.IsNil() && param.String() != "" {
+		layout = param.String()
+	}
+	if in.IsNil() {
+		return pongo2.AsValue(""), nil
+	}
+	var t time.Time
+	switch v := in.Interface().(type) {
+	case time.Time:
+		t = v
+	case *time.Time:
+		if v == nil {
+			return pongo2.AsValue(""), nil
+		}
+		t = *v
+	default:
+		return nil, &pongo2.Error{
+			Sender:    "filter:datetime",
+			OrigError: fmt.Errorf("expected a time.Time or *time.Time, got %T", v),
+		}
+	}
+	if t.IsZero() {
+		return pongo2.AsValue(""), nil
+	}
+	return pongo2.AsValue(t.Local().Format(layout)), nil
 }

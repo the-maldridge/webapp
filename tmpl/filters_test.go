@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flosch/pongo2/v6"
 )
@@ -172,5 +173,39 @@ func TestHasPermissionRejectsUnanswerableSubjects(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "PermissionChecker") {
 		t.Errorf("error %q does not name the interface to implement", err)
+	}
+}
+
+func TestDatetime(t *testing.T) {
+	r := newTestRenderer(t, map[string]string{
+		"default.p2": `{{ t|datetime }}`,
+		"layout.p2":  `{{ t|datetime:"15:04:05" }}`,
+	})
+	when := time.Date(2026, 11, 28, 13, 4, 5, 0, time.Local)
+	var never *time.Time
+
+	tests := []struct {
+		tpl  string
+		in   any
+		want string
+	}{
+		{"default.p2", when, "2026-11-28 13:04"},
+		{"default.p2", &when, "2026-11-28 13:04"},
+		{"layout.p2", &when, "13:04:05"},
+		{"default.p2", when.UTC(), "2026-11-28 13:04"}, // shown in the local zone
+		{"default.p2", never, ""},
+		{"default.p2", nil, ""},
+		{"default.p2", time.Time{}, ""},
+	}
+	for _, tc := range tests {
+		if out := render(t, r, tc.tpl, map[string]any{"t": tc.in}); out != tc.want {
+			t.Errorf("%s with %#v = %q, want %q", tc.tpl, tc.in, out, tc.want)
+		}
+	}
+
+	// Anything else is an error, not a silent blank.
+	var b strings.Builder
+	if err := r.Render(t.Context(), &b, "default.p2", map[string]any{"t": "yesterday"}); err == nil {
+		t.Errorf("a string rendered as %q, want an error", b.String())
 	}
 }

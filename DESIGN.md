@@ -383,7 +383,11 @@ Three rules are enforced rather than documented:
   between requests. A registration that collided with another package's name is remembered and
   reported at renderer construction, because a template's "unknown filter" error is otherwise a
   question about an unrelated package.
-- Framework filters are `jsonify`, `keyValue`, `pluralizeEN`, and `hasPermission`.
+- Framework filters are `jsonify`, `keyValue`, `pluralizeEN`, `hasPermission`, and `datetime`.
+  `datetime` exists because pongo2's `date` rejects a `*time.Time`, the type of every nullable
+  timestamp column, and does so only at render time once the value is non-nil. It accepts
+  `time.Time`, `*time.Time`, and nil, renders nil and the zero time as empty, and formats in the
+  process's local zone (`TZ`), since a filter must not read mutable configuration.
   `pluralizeEN` is named for the language it implements: a filter called `pluralize` that knows
   only English is a promise broken for whoever localizes the application. `keyValue` sorts a map
   because Go maps do not iterate in order, and an unsorted map in a template is a document that
