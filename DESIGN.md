@@ -904,7 +904,15 @@ type RouteContributor interface{ Routes(r webapp.Router) }
 type Templater interface{ Templates() (namespace string, fsys fs.FS) }
 type Staticer interface{ Static() (namespace string, fsys fs.FS) }
 type Navigator interface{ Nav() []webapp.NavItem }
+type Stopper interface{ Stop(ctx context.Context) error }
 ```
+
+`Stopper` is the one capability applied at the other end of the process. `Close` calls each
+module's `Stop` in reverse load order after the server has stopped and before the database closes.
+`http.Server.Shutdown` waits for in-flight requests but knows nothing of a module's own goroutines,
+and nothing of hijacked connections, so a queue worker or a WebSocket hub that kept running past it
+wrote into a closed database. Applications that needed this used to copy `Run` to put their own
+step in between.
 
 They are separate interfaces rather than one `Module` interface because a module with no templates
 should not write an empty `Templates` method to satisfy a contract, and because an application

@@ -125,6 +125,19 @@ type Staticer interface {
 	Static() (namespace string, fsys fs.FS)
 }
 
+// Stopper is a module with work of its own to finish when the application
+// closes: a background worker, a hub of hijacked connections. Close calls
+// Stop after the server has stopped taking requests and before the database
+// closes, in reverse load order, so a module stops before the modules it
+// depends on.
+//
+// Shutdown does not wait for hijacked connections (WebSockets); the module
+// that hijacked them closes them in Stop, and should wait there for whatever
+// writes they were in the middle of.
+type Stopper interface {
+	Stop(ctx context.Context) error
+}
+
 // Navigator contributes navigation entries. They are filtered per request by
 // permission like every other entry, so a module states its gate once.
 type Navigator interface {

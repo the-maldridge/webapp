@@ -1038,3 +1038,74 @@ func TestDisabledModuleContributesNothing(t *testing.T) {
 		t.Error("a disabled module's templates were mounted")
 	}
 }
+
+// stopRecorder is a module that records when it was stopped, and whether the
+// database was still open then.
+type stopRecorder struct {
+	name  string
+	app   **App
+	log   *[]string
+	fail  bool
+	calls int
+}
+
+func (s *stopRecorder) Stop(ctx context.Context) error {
+	s.calls++
+	state := "db open"
+	if err := (*s.app).DB.WithContext(ctx).Exec("SELECT 1").Error; err != nil {
+		state = "db closed"
+	}
+	*s.log = append(*s.log, s.name+": "+state)
+	if s.fail {
+		return errors.New("stuck")
+	}
+	return nil
+}
+
+// TestCloseStopsModulesBeforeTheDatabase checks the order Close promises:
+// modules that implement Stopper stop dependents first, while the database is
+// still open, once, with errors reported but not stopping the rest.
+func TestCloseStopsModulesBeforeTheDatabase(t *testing.T) {
+	var (
+		a    *App
+		log  []string
+		mods = map[string]*stopRecorder{}
+	)
+	module := func(name string, fail bool, deps ...string) Option {
+		return WithModule(ModuleInfo{
+			Name:         name,
+			Dependencies: deps,
+			Factory: func(*Scope) (any, error) {
+				mods[name] = &stopRecorder{name: name, app: &a, log: &log, fail: fail}
+				return mods[name], nil
+			},
+		})
+	}
+	a, err := New(baseTestOptions(t,
+		module("store", false),
+		module("worker", true, "store"),
+		module("hub", false, "worker"),
+		WithModule(ModuleInfo{Name: "plain", Factory: func(*Scope) (any, error) { return "no Stop", nil }}),
+	)...)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	err = a.Close()
+	if err == nil || !strings.Contains(err.Error(), `"worker"`) {
+		t.Errorf("Close = %v, want the worker's stop error", err)
+	}
+	want := []string{"hub: db open", "worker: db open", "store: db open"}
+	if strings.Join(log, ", ") != strings.Join(want, ", ") {
+		t.Errorf("stops %v, want %v", log, want)
+	}
+
+	if err := a.Close(); err != nil {
+		t.Errorf("second Close = %v", err)
+	}
+	for name, m := range mods {
+		if m.calls != 1 {
+			t.Errorf("%s stopped %d times", name, m.calls)
+		}
+	}
+}

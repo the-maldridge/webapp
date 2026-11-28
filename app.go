@@ -101,6 +101,9 @@ type App struct {
 	mu       sync.Mutex
 	shutting bool
 
+	// stopOnce runs the modules' Stop methods once, from Close.
+	stopOnce sync.Once
+
 	// buildVersion is stamped into every render context so a page can
 	// be tied to the build that produced it.
 	buildVersion string
@@ -409,23 +412,62 @@ func (a *App) Shutdown(ctx context.Context) error {
 	return srv.Shutdown(ctx)
 }
 
-// Close releases the application's resources, currently the database
-// handle. It is separate from Shutdown so an application can stop serving
-// and still finish work, and so that tests can release a temporary
-// database deterministically.
+// Close releases the application's resources: it stops every loaded module
+// that implements Stopper, in reverse load order, then closes the database.
+// It is separate from Shutdown so an application can stop serving and still
+// finish work, and so that tests can release a temporary database
+// deterministically.
+//
+// The order is the point. Shutdown stops new requests and waits for the ones
+// in flight, but it knows nothing of a module's own goroutines (a queue
+// worker, a hub of WebSocket clients); Stop is where those finish, and they
+// finish while the database is still open, rather than failing against a
+// closed one. Each Stop gets Config.Timeouts.ShutdownTimeout. A Stop error is
+// logged and returned, joined with the database's, and does not prevent the
+// rest from stopping. Close is safe to call more than once; modules are
+// stopped only the first time.
 func (a *App) Close() error {
+	stopErr := a.stopModules()
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
 	if !a.ownsDB || a.DB == nil {
-		return nil
+		return stopErr
 	}
 	a.ownsDB = false
-	return a.DB.Close()
+	return errors.Join(stopErr, a.DB.Close())
+}
+
+// stopModules runs each loaded Stopper once, dependents before what they
+// depend on.
+func (a *App) stopModules() error {
+	var errs []error
+	a.stopOnce.Do(func() {
+		if a.modules == nil {
+			return
+		}
+		for i := len(a.modules.order) - 1; i >= 0; i-- {
+			name := a.modules.order[i]
+			s, ok := a.modules.values[name].(Stopper)
+			if !ok {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), a.Config.Timeouts.ShutdownTimeout)
+			err := s.Stop(ctx)
+			cancel()
+			if err != nil {
+				a.log().Error("module did not stop cleanly", "module", name, "error", err)
+				errs = append(errs, fmt.Errorf("webapp: stop module %q: %w", name, err))
+			}
+		}
+	})
+	return errors.Join(errs...)
 }
 
 // Run serves until the process is asked to stop by SIGINT or SIGTERM,
-// then performs a bounded graceful shutdown and closes the database.
+// then performs a bounded graceful shutdown, stops the modules, and closes
+// the database (see Close).
 //
 // The shutdown deadline cannot be turned off: a request that cannot
 // finish within it is not going to, and a process that waits forever is
