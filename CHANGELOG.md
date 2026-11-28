@@ -11,6 +11,8 @@ the old and new signatures.
 
 ## Unreleased
 
+## v0.0.3 - 2026-11-28
+
 ### Changed
 
 - **Breaking (for prefixed applications):** `InstallAuth` derives the CSRF
@@ -127,7 +129,9 @@ the old and new signatures.
 - `github.com/the-maldridge/webapp/blob/s3`, an S3-compatible blob backend in a
   module of its own so the object-store client stays out of the framework's
   dependency tree. Applications import it directly; `blobtest` covers it against a
-  real bucket behind an environment gate.
+  real bucket behind an environment gate. It is versioned and tagged on its own
+  (`blob/s3/v…`), against this release, so it is fetchable only once that tag
+  exists.
 
 ### Fixed
 
