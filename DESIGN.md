@@ -289,22 +289,24 @@ anyone except the audience the contract is written for. Both depend only on `tmp
 library, so a theme pulls in no more of the framework than a theme should.
 
 Three things an external theme author has to know without being told, and the framework can describe
-but not prevent. Which template variables exist is documented in §5.4 and nowhere machine-checkable,
-so a theme referencing `{{ user.Identity }}` on a page the framework renders outside the sign-in
-flow finds out at render time. A filter registered from a theme's `init` competes in pongo2's
-process-global filter map, so an unprefixed name can collide with another package's and the loser
-learns at startup; the framework reports the collision, but prefixing avoids it. And a vendored
-asset must be present when the theme is compiled, because generation cannot reach across modules
-(§8.5). The behavioural contract, which is the CSRF field, the never-repopulated password, and the
-undifferentiated login failure, is checked by the suite over the example application rather than by
-anything a theme author can call, so a theme that loses one of them is caught by the application
-using it rather than by its own tests.
+but not prevent. Which template variables exist is documented in §5.4 and, with one exception,
+nowhere machine-checkable, so a theme referencing `{{ user.Identity }}` on a page the framework
+renders outside the sign-in flow finds out at render time. The exception is `flash`, which
+`themetest` renders because a layout that omits it loses data rather than looking wrong (§7.7). A
+filter registered from a theme's `init` competes in pongo2's process-global filter map, so an
+unprefixed name can collide with another package's and the loser learns at startup; the framework
+reports the collision, but prefixing avoids it. And a vendored asset must be present when the theme
+is compiled, because generation cannot reach across modules (§8.5). The behavioural contract, which
+is the CSRF field, the never-repopulated password, and the undifferentiated login failure, is
+checked by the suite over the example application rather than by anything a theme author can call,
+so a theme that loses one of them is caught by the application using it rather than by its own
+tests.
 
 The per-template contract, since a theme has to satisfy it and cannot read it off the framework:
 
 | Template | Blocks a consumer may fill | Variables, and who supplies them |
 |---|---|---|
-| `base.p2` | `title`, `head`, `bodyclass`, `header`, `content`, `footer` | `siteTitle`, `buildVersion` (framework). Owns the `<link>` to its own stylesheet, and includes `@core/fragments/nav.p2` |
+| `base.p2` | `title`, `head`, `bodyclass`, `header`, `content`, `footer` | `siteTitle`, `buildVersion`, `flash` (`Kind`/`Message`, present only when one is pending, and must be rendered: §7.7) (framework). Owns the `<link>` to its own stylesheet, and includes `@core/fragments/nav.p2` |
 | `login.p2` | `title`, `content` | `loginError`, `action`, `username`, `next` (application), `csrfInput`, `siteTitle` (framework) |
 | `fragments/nav.p2` | fragment, no blocks | `navElements` (`Base`/`Href`/`Icon`/`Label`/`Children`), `pageBase`, `isAuthenticated`, `csrfInput`, `user.Identity`, `signInURL`, `signOutURL` (framework) |
 | `errors/base.p2` | `title`, `content`, `detail` (left empty, for its children) | `status`, `statusText`, `requestId`, `siteTitle` (framework), `errorDetail` (framework, debug only) |
@@ -363,12 +365,12 @@ about template precedence is a warning nobody reads at three in the morning.
 ### 5.4 Context and filters
 
 `View` is the only render entrypoint and injects ambient context: `user`, `isAuthenticated`,
-`navElements`, `can`, `csrfInput`, `pageBase`, `requestId`, `buildVersion`, `debug`,
-`siteTitle`. Applications add their own with `a.Share("key", fn)`, called per request, which is
-how application-wide navigation and feature flags reach templates without every handler
-remembering them. Render context keys must match `[a-zA-Z0-9_]+`; a key a template could not name
-is rejected at the boundary with the offending key named, rather than at render depth with an
-error pointing at a line of a template.
+`navElements`, `can`, `csrfInput`, `pageBase`, `requestId`, `buildVersion`, `debug`, `siteTitle`,
+and `flash` when one is pending (§7.7). Applications add their own with `a.Share("key", fn)`, called
+per request, which is how application-wide navigation and feature flags reach templates without
+every handler remembering them. Render context keys must match `[a-zA-Z0-9_]+`; a key a template
+could not name is rejected at the boundary with the offending key named, rather than at render depth
+with an error pointing at a line of a template.
 
 Three rules are enforced rather than documented:
 
@@ -519,10 +521,11 @@ through, rather than paying the round trip everywhere.
 
 ### 7.2 CSRF
 
-Double-submit, no server state: a `csrf_token` cookie signed with a key derived from the session
-key, compared in constant time against the `X-CSRF-Token` header or a `csrf_token` form field.
-The token's payload contains the identity it was minted for, so a token minted for one user cannot
-be replayed as another's, and it expires with the session. The derived key is HMAC over the
+Double-submit, no server state: a CSRF cookie (`csrf_token`, or `<prefix>_csrf_token` under an
+environment prefix, for the reason the session cookie carries one) signed with a key derived from
+the session key, compared in constant time against the `X-CSRF-Token` header or a `csrf_token` form
+field. The token's payload contains the identity it was minted for, so a token minted for one user
+cannot be replayed as another's, and it expires with the session. The derived key is HMAC over the
 session key with a domain-separating label, never the session key itself; see §12.
 
 Enforced on unsafe methods for cookie-authenticated requests, and for anonymous unsafe requests
@@ -694,6 +697,60 @@ there to compensate for, and a cookie without `Secure` crosses plain HTTP. The f
 the cookie with `Secure` (unless `Debug`), `SameSite=Lax`, and a name carrying the application
 prefix, so the hardening is a property of the framework rather than of whichever backend happened
 to be selected.
+
+### 7.7 Flash messages
+
+A successful write answers `303 See Other` (§10), so the page that says "saved" is rendered by a
+different request from the one that saved. A flash is the message in between: set on the redirect,
+shown by the next page that renders, and gone after that.
+
+```go
+func (a *App) Flash(w http.ResponseWriter, kind, message string) error  // before a.SeeOther
+func (s *Service) SetFlash(w http.ResponseWriter, kind, message string) error
+func (s *Service) TakeFlash(w http.ResponseWriter, r *http.Request) (Flash, bool)
+type Flash struct{ Kind, Message string; Expires time.Time }
+```
+
+It lives in a cookie of its own and keeps no server state, for the reason sessions keep none (§7):
+replicas agree on it without sharing anything. The cookie is named after the session cookie with a
+`_flash` suffix, so it carries the application prefix and two applications on one host do not read
+each other's notices, and it takes `HttpOnly`, `Path=/`, `Secure`, `SameSite`, and `Domain` from the
+session policy. Its value is sealed with AES-GCM, as the session is, under a key derived from the
+session key by HMAC with the label `webapp/flash/v1`. The label separates the domain the way the
+CSRF key's does (§7.2): a flash cannot be opened as a session or a session as a flash, and the
+session key stays the one root secret, which is also why `App.Flash` returns an error and sets
+nothing until `InstallAuth` has run. Sealing rather than signing keeps the text out of the browser's
+view; either would stop a cookie set from a sibling domain from putting words on the application's
+pages, and a request carrying the cookie twice, the shape such cookie tossing takes, is refused
+the same way a duplicated session cookie is.
+
+The message is constrained so that it stays a notice. The kind is one of `auth.FlashInfo`,
+`FlashSuccess`, `FlashWarning`, `FlashError`, because a theme maps each to a style and an open set
+would be a kind no theme styles. The message is plain text of 1 to `auth.MaxFlashBytes` (1024)
+bytes, since a cookie holds about 4 KiB after sealing and encoding; anything else is
+`ErrFlashInvalid`. The expiry, `auth.FlashLifetime` (five minutes), is sealed inside the value as
+well as set on the cookie, so a client that keeps the cookie past its `Max-Age` cannot bring back a
+stale notice. There is one flash at a time, and a second call before the next render replaces the
+first: a flash reports the write the redirect follows, and a queue of them is a log, which belongs
+on a page of its own.
+
+The render funnel takes the flash, not the handler. `View`, and a `Rejected` re-render, call
+`TakeFlash` before anything is written, because taking it clears the cookie with a `Set-Cookie`
+header and that header cannot follow a body. It then reaches templates as `flash` (§5.4) on
+whichever page the client renders next, without every handler remembering to pass it. Error pages
+from `Fail` leave it in place, so a redirect that lands on a 404 does not swallow the message meant
+for the next page that works. A cookie that is malformed, sealed with another key, expired, or
+duplicated is cleared and treated as no flash at all: it is a notice, and refusing the page over one
+would be the wrong trade.
+
+Taking the flash on render means the theme has to print it. A base layout without `flash` compiles,
+publishes every block, and loses every message without an error, so `themetest.Check` renders the
+layout with a flash of each kind and fails a theme that drops the message, marks it safe, or renders
+all four kinds the same (§5.2). The message is escaped like any other value, and that is checked
+rather than assumed because it is so often built from what a user typed ("Deleted <title>").
+Construction does not run that check, because it compiles templates rather than rendering them; a
+theme that fails it still boots and loses its notices. A flash is for browsers: a JSON client
+renders nothing, so a flash set on an API response waits until the same client next loads a page.
 
 
 

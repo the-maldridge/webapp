@@ -64,7 +64,7 @@ published version.
 | Add a module | DESIGN §9 and `go doc github.com/the-maldridge/webapp.ModuleInfo` |
 | Add file upload/serve | `go doc github.com/the-maldridge/webapp/blob`, then DESIGN §16 |
 | Accept a large request body | `go doc github.com/the-maldridge/webapp.WithRouteBodyLimit`, then DESIGN §8, §16 |
-| Report a write's result after a redirect | `go doc github.com/the-maldridge/webapp.App.Flash` and `.../auth.Flash` |
+| Report a write's result after a redirect | `go doc github.com/the-maldridge/webapp.App.Flash` and `.../auth.Flash`, then DESIGN §7.7 |
 | Stop a background worker or hijacked connections | `go doc github.com/the-maldridge/webapp.Stopper`, then DESIGN §9 |
 | Add an auth mechanism | `go doc github.com/the-maldridge/webapp/auth.WithMechanism` and `...auth.Service.TokenMechanisms`, then DESIGN §7.6 |
 | Query or migrate | `go doc github.com/the-maldridge/webapp/db`, then DESIGN §6 |
