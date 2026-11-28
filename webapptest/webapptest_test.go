@@ -327,3 +327,55 @@ func TestRequestIDIsQuotable(t *testing.T) {
 		t.Errorf("X-Request-Id = %q, want a value with no whitespace so a user can quote it", id)
 	}
 }
+
+// TestServeSupportsHijackingAndSharesCookies starts a real listener: a
+// signed-in session reaches it through LiveClient, and a handler can hijack
+// the connection, which the in-process client cannot offer.
+func TestServeSupportsHijackingAndSharesCookies(t *testing.T) {
+	app := webapptest.NewApp(t)
+	app.InstallAuth()
+	app.Route("/live", func(r webapp.Router) {
+		r.Use(app.RequireLogin())
+		r.Get("/who", func(w http.ResponseWriter, req *http.Request) {
+			who, _ := auth.MustIdentity(req)
+			_, _ = w.Write([]byte(who))
+		})
+		r.Get("/hijack", func(w http.ResponseWriter, _ *http.Request) {
+			conn, buf, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Errorf("Hijack: %v", err)
+				return
+			}
+			defer conn.Close()
+			_, _ = buf.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nhijacked")
+			_ = buf.Flush()
+		})
+	})
+
+	base := app.Serve()
+	if !strings.HasPrefix(base, "http://127.0.0.1:") {
+		t.Fatalf("base URL %q", base)
+	}
+	client := app.LiveClient()
+
+	resp, err := client.Get(base + "/live/who")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if webapptest.Body(t, resp); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d, want 401", resp.StatusCode)
+	}
+
+	app.SignIn("alice")
+	for _, path := range []string{"/live/who", "/live/hijack"} {
+		resp, err := client.Get(base + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		body := webapptest.Body(t, resp)
+		want := map[string]string{"/live/who": "alice", "/live/hijack": "hijacked"}[path]
+		if resp.StatusCode != http.StatusOK || body != want {
+			t.Errorf("GET %s = %d %q, want 200 %q", path, resp.StatusCode, body, want)
+		}
+	}
+}

@@ -53,6 +53,10 @@ write is a 303, and a helper that silently followed it would turn "CreateTask
 redirects to the list" into a test of the list page. Assert the Location, or
 call Follow to land on the target.
 
+When a test needs a real connection, a WebSocket upgrade for instance, Serve
+starts the application on a loopback port and LiveClient reaches it with the
+same cookies.
+
 # Identity in tests
 
 SignIn gives the client a real session cookie for an identity, which is what a
@@ -127,6 +131,9 @@ type App struct {
 	// cookies is the jar holding that browser state: the session and CSRF
 	// cookies a test's requests carry.
 	cookies *cookiejar.Jar
+
+	// live is the base URL of the loopback server Serve started, or empty.
+	live string
 }
 
 // NewApp builds an application for a test.
@@ -246,6 +253,14 @@ func (a *App) Account(identity, password string, groups ...string) *auth.Account
 //
 // This is what satisfies a route guard. For a handler tested on its own,
 // testas.As is cheaper.
+//
+// The groups live in the session cookie only; nothing is granted in the
+// database. Anything that reads memberships from the store therefore does
+// not see them: Service.HasPerm, and in particular a bearer token issued to
+// the identity, whose groups are the stored grants. A test that signs in
+// with groups and then exercises a token for the same identity is testing a
+// principal with no permissions. Use Account with groups (or Auth.Grant)
+// when the store must agree with the session.
 func (a *App) SignIn(identity string, groups ...string) {
 	a.T.Helper()
 	a.mustAuth()

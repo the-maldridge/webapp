@@ -130,3 +130,18 @@ func ExampleApp_CSRFToken() {
 	token := a.CSRFToken()
 	_ = token
 }
+
+func ExampleApp_Serve() {
+	a := webapptest.NewApp(testT())
+	a.InstallAuth()
+
+	// A WebSocket handler hijacks the connection, which the in-process client
+	// cannot offer, so the test listens on a loopback port. LiveClient shares
+	// cookies with Client, so the session SignIn made reaches the server.
+	base := a.Serve()
+	a.SignIn("alice")
+	resp, err := a.LiveClient().Get(base + "/ws")
+	if err == nil {
+		fmt.Println(resp.StatusCode)
+	}
+}
