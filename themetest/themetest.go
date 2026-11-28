@@ -22,6 +22,7 @@
 package themetest
 
 import (
+	"fmt"
 	"io/fs"
 	"path"
 	"sort"
@@ -122,23 +123,32 @@ const (
 func checkFlash(t *testing.T, name string, tree fs.FS) {
 	t.Helper()
 
+	for _, problem := range flashProblems(name, tree) {
+		t.Error(problem)
+	}
+}
+
+// flashProblems is checkFlash's judgment, returned rather than reported so that
+// the check's own tests can assert what it refuses and why.
+func flashProblems(name string, tree fs.FS) []string {
 	reg := tmpl.New()
 	if err := reg.Mount(Namespace, tree); err != nil {
-		t.Fatalf("Mount: %v", err)
+		return []string{fmt.Sprintf("theme %q: Mount: %v", name, err)}
 	}
 	r, err := tmpl.NewRenderer(reg)
 	if err != nil {
-		t.Fatalf("NewRenderer: %v", err)
+		return []string{fmt.Sprintf("theme %q: NewRenderer: %v", name, err)}
 	}
 	base := "@" + Namespace + "/base.p2"
 
 	without, err := r.RenderString(base, map[string]any{})
 	if err != nil {
-		t.Fatalf("theme %q: rendering %s with no flash: %v", name, base, err)
+		return []string{fmt.Sprintf("theme %q: rendering %s with no flash: %v", name, base, err)}
 	}
 
 	// Each failure is collected per kind and reported once, naming the kinds,
 	// because a theme that drops the message usually drops it for all four.
+	var problems []string
 	byKind := map[string]string{}
 	var unescaped, missing []string
 	for _, kind := range FlashKinds {
@@ -146,7 +156,7 @@ func checkFlash(t *testing.T, name string, tree fs.FS) {
 			"flash": Flash{Kind: kind, Message: flashProbe},
 		})
 		if err != nil {
-			t.Errorf("theme %q: rendering %s with a %q flash: %v", name, base, kind, err)
+			problems = append(problems, fmt.Sprintf("theme %q: rendering %s with a %q flash: %v", name, base, kind, err))
 			continue
 		}
 		switch {
@@ -158,25 +168,25 @@ func checkFlash(t *testing.T, name string, tree fs.FS) {
 		byKind[kind] = out
 	}
 	if len(unescaped) > 0 {
-		t.Errorf("theme %q: %s renders flash.Message unescaped (kinds: %s); a message built from user "+
-			"input then injects markup into every page that shows it",
-			name, base, strings.Join(unescaped, ", "))
+		problems = append(problems, fmt.Sprintf("theme %q: %s renders flash.Message unescaped (kinds: %s); "+
+			"a message built from user input then injects markup into every page that shows it",
+			name, base, strings.Join(unescaped, ", ")))
 	}
 	if len(missing) > 0 {
-		t.Errorf("theme %q: %s does not render flash.Message (kinds: %s); the framework takes the "+
-			"flash on the next render whether or not the page prints it, so every message an "+
-			"application sets with App.Flash is lost",
-			name, base, strings.Join(missing, ", "))
+		problems = append(problems, fmt.Sprintf("theme %q: %s does not render flash.Message (kinds: %s); "+
+			"the framework takes the flash on the next render whether or not the page prints it, so every "+
+			"message an application sets with App.Flash is lost",
+			name, base, strings.Join(missing, ", ")))
 	}
 
 	// Comparing kinds says nothing more when a render failed or the flash
 	// changed nothing at all; both are reported above.
 	if len(byKind) != len(FlashKinds) {
-		return
+		return problems
 	}
 	for _, out := range byKind {
 		if out == without {
-			return
+			return problems
 		}
 	}
 	distinct := map[string]bool{}
@@ -184,9 +194,11 @@ func checkFlash(t *testing.T, name string, tree fs.FS) {
 		distinct[out] = true
 	}
 	if len(distinct) == 1 {
-		t.Errorf("theme %q: %s renders every flash kind identically; flash.Kind (%s) has to change "+
-			"something, or an error looks like a success", name, base, strings.Join(FlashKinds, ", "))
+		problems = append(problems, fmt.Sprintf("theme %q: %s renders every flash kind identically; "+
+			"flash.Kind (%s) has to change something, or an error looks like a success",
+			name, base, strings.Join(FlashKinds, ", ")))
 	}
+	return problems
 }
 
 // checkQualified asserts every required name is absolute in the theme namespace.
