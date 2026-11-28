@@ -16,13 +16,20 @@ Tagging and pushing are both things to do only when asked.
 
 ## Procedure
 
-1. Confirm the tree is clean and green: `make all`. This is fmt, vet, build, and test
-   across both modules; a root-module `go test` is not sufficient, because
-   `examples/` is a separate module and carries the integration tests.
-2. Confirm every dependency in `go.mod` resolves to a real tag:
+1. Confirm the tree is clean and green: `make all`, then `make tidy` and
+   `git status`. This is fmt, vet, build, and test across all three modules (root,
+   `examples/`, `blob/s3/`); a root-module `go test` is not sufficient, because
+   `examples/` carries the integration tests. A tidy that changes a `go.sum` is a
+   finding, not noise: commit it before tagging.
+2. Confirm every dependency of every module resolves to a real tag:
    ```bash
-   grep -E 'v[0-9]+\.[0-9]+\.[0-9]+-' go.mod   # a pseudo-version shows up here
+   grep -E 'v[0-9]+\.[0-9]+\.[0-9]+-' go.mod examples/go.mod blob/s3/go.mod   # pseudo-versions
+   grep -n '^replace' go.mod examples/go.mod blob/s3/go.mod                  # dev-only redirects
    ```
+   During development `examples/` and `blob/s3/` both `replace` the framework with
+   this checkout (and `blob/s3` requires the placeholder `v0.0.0`). That is expected
+   *before* the root tag and is undone in step 8; it must not survive into a tag of
+   either sub-module.
    A `+` suffix or a `-0.yyyymmdd...` pseudo-version means the framework is about to
    publish a public API that names an untagged commit of someone else's repository.
    Tag the dependency (or ask its maintainer to) and re-run `go get <dep>@<tag>`
@@ -41,14 +48,26 @@ Tagging and pushing are both things to do only when asked.
 7. Tag it annotated: `git tag -a v<version> -m "webapp v<version>"`. (`v0.0.1` is a
    lightweight tag; an annotated one carries the release date and who made it, which is
    the only provenance anyone has months later.)
-8. Re-pin the example, which resolves the framework by published version rather than
-   by the working tree:
-   ```bash
-   cd examples && go get github.com/the-maldridge/webapp@v<version> && go mod tidy
-   ```
-   This cannot happen before the tag exists, which is why it is a second commit.
-   Confirm with `make vet` that the example still compiles against what was actually
-   published.
+8. Re-pin the sub-modules against the tag. None of this can happen before the tag
+   exists, which is why it is a second commit; and the tag has to be pushed before
+   the proxy can serve it, so this step waits for the person who pushes.
+   - **Drop the `replace` first.** With it in place `go get` records the new version
+     and the build keeps using the checkout, so every check below passes without
+     proving anything.
+   - `blob/s3`, released after the root:
+     ```bash
+     cd blob/s3 && go mod edit -dropreplace github.com/the-maldridge/webapp \
+       && go get github.com/the-maldridge/webapp@v<version> && go mod tidy
+     ```
+     Its tag is path-prefixed: `git tag -a blob/s3/v<s3-version> -m "webapp/blob/s3 v<s3-version>"`.
+   - `examples`, last, because it pins the framework, `blob/s3` if it uses it, and a
+     theme:
+     ```bash
+     cd examples && go mod edit -dropreplace github.com/the-maldridge/webapp \
+       && go get github.com/the-maldridge/webapp@v<version> && go mod tidy
+     ```
+   Confirm with `GOWORK=off make vet` and `GOWORK=off make test` that both compile
+   against what was actually published.
 9. Do not push. Report the tag and leave pushing to the person who asked.
 
 ## Checks that pay for themselves
@@ -60,8 +79,15 @@ Tagging and pushing are both things to do only when asked.
 - If a change alters what a caller must write, `MIGRATING.md` gets a paragraph in the
   same release. It is the document a person hits when the changelog says "breaking".
 - `GOWORK=off go vet ./...` inside `examples/`, which proves the example builds against
-  the published framework rather than whatever the workspace happens to be pointing at.
+  the published framework rather than whatever the workspace happens to be pointing at,
+  but only once its `replace` is gone. With the `replace` still there it proves nothing.
+- If the release changes what a theme must render (a new template variable such as
+  `flash`, a new block, a new required template), check that each theme renders it
+  before announcing the feature. Missing support fails silently.
 
-The Bulma theme is a separate repository with its own tags (`webapp-bulma`); releasing
-this one does not release that one, and an application pinning both may need both
-advanced.
+The themes are separate repositories with their own tags: `webapp-bulma` and
+`webapp-pico`. Releasing this one releases neither. Order across repositories is: this
+root tag; then each theme re-pinned to it and tagged; then `blob/s3`; then `examples`,
+re-pinned to the new framework *and* the new theme tags. `examples/go.mod` pins a
+theme version. Check whether that theme has untagged commits the example now needs
+(`git -C ../webapp-bulma log $(git -C ../webapp-bulma describe --tags --abbrev=0)..HEAD`).

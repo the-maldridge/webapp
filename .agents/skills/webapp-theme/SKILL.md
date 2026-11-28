@@ -7,7 +7,9 @@ description: Use when authoring or changing a webapp theme, when a theme's templ
 
 A theme is the set of pages the framework renders itself: the base layout, the login
 form, the navigation fragment, and the three error pages. `github.com/the-maldridge/
-webapp-bulma` is a real one in its own module; read it before inventing a structure.
+webapp-bulma` and `github.com/the-maldridge/webapp-pico` are real ones, each in its own
+repository; read one before inventing a structure. Neither is reachable from the
+framework's checkout except through a sibling clone.
 `DESIGN.md` §5.2 explains every check construction runs.
 
 ## Procedure
@@ -34,13 +36,21 @@ webapp-bulma` is a real one in its own module; read it before inventing a struct
 6. Do not lose anything in the login form: the CSRF field, the password never
    repopulated, and the single failure message that does not reveal which half of the
    credentials was wrong.
+7. Render the flash in the base layout:
+   `{% if flash %}…{{ flash.Message }}…{% endif %}`, styled by `flash.Kind`
+   (`info`, `success`, `warning`, `error`), with `role="status"`. The framework takes
+   the flash on the next render whether or not the page prints it, so a theme without
+   this silently loses every message an application sets with `App.Flash`.
+   `theme/builtin/p2/base.p2` has the minimal form.
 
 ## Verify
 
 Call `themetest.Check(t, name, tree, static, required)` from the theme's own test
 package. It runs every rule construction applies, with no application built. It is
-the only honest check a theme has: the framework cannot see a theme until it is
-imported, and by then startup has already decided.
+the only automated check a theme has: the framework cannot see a theme until it is
+imported, and by then startup has already decided. It checks templates, blocks, and
+links. It does not check template *variables*, so a missing `flash` still passes. Set
+one and confirm it appears.
 
 Then check by eye that an application page extending `@core/base.p2` picks the theme
 up without editing anything, since that is the contract the namespace exists to make

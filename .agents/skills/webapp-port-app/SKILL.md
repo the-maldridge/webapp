@@ -27,13 +27,24 @@ once. Then `AGENTS.md` for the invariants. Do not infer the API from `DESIGN.md`
 7. Replace discarded parse calls (`chi.URLParam` + `strconv`, `r.FormValue`) with
    the typed helpers in `go doc github.com/the-maldridge/webapp`, and handle the
    error they return.
-8. Render through `a.View` so the theme's layout, the current user, and the CSRF
-   field arrive without each handler remembering them.
+8. Render through `a.View` so the theme's layout, the current user, the CSRF field,
+   and any pending flash arrive without each handler remembering them. Replace
+   hand-rolled "saved" query parameters or session notices with `a.Flash` before the
+   `303`.
+9. If the application accepts uploads or other large bodies, set
+   `webapp.WithRouteBodyLimit(method, path, n)` for those routes. The default limit
+   is small and applies before routing. Without the option, uploads that worked
+   under `net/http` now fail with 413. Don't raise `WithMaxBodyBytes` globally to fix
+   it. Multipart forms must put `{{ csrfInput }}` before file inputs.
+10. Find every place that reads a cookie by literal name (`session`, `csrf_token`).
+    Under a non-default prefix both are renamed; use `Service.CSRFName()` and
+    `auth.CSRF(r)` instead.
 
 ## Verify
 
-Run `make vet` and `make test`, not just the root module: `examples/` is a separate
-module. Then check the things a compile cannot catch: that a guarded route still
+Run vet and the tests across every module of the application, not just its root.
+In this repository that means `make vet` and `make test`, which cover the root,
+`examples/`, and `blob/s3/`. Then check the things a compile cannot catch: that a guarded route still
 returns 401 anonymous and 403 forbidden, that a POST without a CSRF token is
 refused, and that a login failure does not reveal which half of the credentials was
 wrong. `webapptest` drives all of that through the real middleware.

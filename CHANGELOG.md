@@ -11,21 +11,92 @@ the old and new signatures.
 
 ## Unreleased
 
+### Changed
+
+- **Breaking (for prefixed applications):** `InstallAuth` derives the CSRF
+  cookie's name from the environment prefix, the same way it derives the session
+  cookie's, so a prefixed application now issues `<prefix>_csrf_token` instead of
+  `csrf_token`. The browser's cookie jar is keyed by host and ignores ports: two
+  applications on one host, even on different ports, overwrote each other's
+  `csrf_token` cookie, and the second one to answer failed every state-changing
+  request from the first. The form field that carries the token stays
+  `csrf_token`; only the cookie is renamed, and an application without a prefix
+  sees no change.
+
+  | Before | Now |
+  | --- | --- |
+  | Cookie `csrf_token` for every prefix | Cookie `<prefix>_csrf_token`, from `Service.CSRFName()` |
+
+  Code that read the cookie by its literal name must read `Service.CSRFName()`
+  instead; the `auth.CSRF(request)` helper handles either without change. Forms
+  that are open in a browser across the deploy carry a token for the old cookie
+  and fail CSRF once (403) when submitted; reloading the page fixes them.
+
+- **Breaking (behavior):** disabling an account now also refuses its API
+  tokens, with `ErrAccountDisabled`. Before, `SetDisabled` stopped the account's
+  password and left every token it held working. Re-enabling the account revives
+  its tokens. An identity that has tokens but no account (a machine principal)
+  is not affected, and sessions already issued to a disabled account still last
+  until they expire, as before. Nothing in a caller's code changes; a deployment
+  that disabled an account on purpose while keeping its tokens in use must move
+  those tokens to an identity of their own before upgrading.
+
+- The CSRF check no longer parses a multipart body to find a form-field token.
+  It reads parts in order until the token field, gives up at the first file part
+  or after 64 KiB, and puts the bytes it read back in front of the body. An
+  upload therefore reaches `blob.PutHandler` (or any handler) as an unread
+  stream instead of a copy already spooled to `os.TempDir`. Forms keep
+  `{{ csrfInput }}` ahead of their file inputs, as the themes already do; a
+  form that puts the token after a file part is refused, and scripts send the
+  `X-CSRF-Token` header as before.
+
 ### Added
 
 - `auth.CookiePolicy.CSRFName` names the CSRF cookie per application. It defaults
-  to `auth.DefaultCSRFName` (`csrf_token`), which is the unchanged name for
-  anything that does not set it. The name matters because the browser's cookie
-  jar is keyed by host and ignores ports: two applications on one host, even on
-  different ports, overwrite each other's `csrf_token` cookie, and the second one
-  to answer fails every state-changing request from the first. `InstallAuth` now
-  derives the CSRF cookie name from the environment prefix the same way it
-  derives the session cookie name, so a prefixed application issues
-  `<prefix>_csrf_token` and two applications on one host stop colliding. The
-  form field that carries the token stays `csrf_token`; only the cookie is
-  renamed. An application that read the cookie under its literal name while
-  running with a prefix must now read the prefixed name; the `auth.CSRF(request)`
-  helper handles either without change.
+  to `auth.DefaultCSRFName` (`csrf_token`); `InstallAuth` sets it from the
+  environment prefix, as described under Changed.
+
+- Flash messages: one-time notices carried across a redirect. `App.Flash(w,
+  kind, message)` sets one with a kind of `auth.FlashInfo`, `FlashSuccess`,
+  `FlashWarning`, or `FlashError`, and the next page the client renders receives
+  it as the `flash` template variable (`flash.Kind`, `flash.Message`). It lives
+  in a cookie of its own named after the session cookie (`session_flash` with
+  the default prefix), sealed under a key derived from the session key, so
+  authentication must be installed. The builtin theme renders it. **A theme must
+  render `flash` itself:** the framework takes the flash on the next render
+  whether or not the page prints it, so with a theme that does not print it the
+  message is lost. The lower-level `auth.Service.SetFlash` and `TakeFlash` are
+  exported for code that renders without `App.View`.
+
+- `webapp.Stopper` (`Stop(ctx) error`), a module capability. `Close` stops every
+  module that implements it after the server has stopped taking requests and
+  before the database closes, in reverse load order so a module stops before the
+  modules it depends on. Each `Stop` gets the shutdown timeout; errors are logged
+  and joined into `Close`'s result without skipping the remaining modules. A
+  module with a background worker or hijacked connections (WebSockets) uses it
+  so that their last writes do not run against a closed database.
+
+- `webapp.WithRouteBodyLimit(method, path, n)` and `Config.RouteBodyLimits` set
+  one route's request-body limit in place of `MaxBodyBytes`, so an upload route
+  can take large bodies while every other form keeps the small default. The
+  match is on the method and the **exact** path, before routing, because the
+  CSRF check runs ahead of the router and has to see the limit: a route with URL
+  parameters cannot be given its own limit this way.
+
+- A `datetime` template filter that accepts a `time.Time` or a `*time.Time`.
+  pongo2's own `date` filter accepts only `time.Time`, so a nullable timestamp
+  column fails at render time, and only once the value is non-nil.
+  `{{ t|datetime }}` renders with `tmpl.DefaultDatetimeLayout`
+  (`2006-01-02 15:04`), `{{ t|datetime:"15:04" }}` takes a Go layout, and a nil
+  or zero time renders as the empty string. The zone is the process's (`TZ`).
+
+- `webapptest.App.Serve` starts the application on a loopback port and returns
+  its base URL, shutting it down through `t.Cleanup`; `App.LiveClient` reaches
+  it with the same cookie jar as `Client`, so `SignIn` and CSRF tokens carry
+  over. They are for handlers that hijack the connection, which the in-process
+  client cannot drive. `SignIn`'s documentation now says the groups it takes go
+  into the session cookie only: `HasPerm` and bearer tokens read the store and do
+  not see them.
 
 - `webapp/blob`, a building block for storing and serving binary objects. It is
   not a module: no templates, no navigation, nothing that renders — an
@@ -48,6 +119,17 @@ the old and new signatures.
   module of its own so the object-store client stays out of the framework's
   dependency tree. Applications import it directly; `blobtest` covers it against a
   real bucket behind an environment gate.
+
+### Fixed
+
+- `APIToken.LastUsedAt` is written. It was documented as updated at most once a
+  minute, but nothing wrote it. The update is conditional, so concurrent requests
+  with one token make one write between them, and a failed write is logged at
+  debug level without failing the request.
+- `App.Run` closed the database right after the server shut down, while module
+  goroutines and hijacked connections could still be writing. Modules now stop in
+  between (see `Stopper` above); `Close` is still safe to call twice and stops
+  modules only once.
 
 ## v0.0.2 - 2026-11-14
 

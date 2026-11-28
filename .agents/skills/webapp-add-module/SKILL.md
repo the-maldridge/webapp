@@ -21,8 +21,8 @@ binary. `go doc github.com/the-maldridge/webapp.ModuleInfo` is the contract;
    framework decides what it contributes by which interfaces it implements.
 4. Contribute only through the fixed capability list. Which ones you implement is
    the whole API surface: `RouteContributor`, `Templater`, `Staticer`, `Navigator`,
-   `Component`, `Migrator`. Anything else belongs behind a constructor argument, not
-   in a new hook.
+   `Component`, `Migrator`, `Stopper`. Anything else belongs behind a constructor
+   argument, not in a new hook.
 5. Register it. `webapp.Register` from the package's `init` means "this binary
    contains the feature"; `webapp.WithModule` assembles it explicitly. Both take the
    same `ModuleInfo` and are validated the same way.
@@ -40,10 +40,20 @@ binary. `go doc github.com/the-maldridge/webapp.ModuleInfo` is the contract;
   `@<ns>/<file>.p2` to name one unambiguously.
 - Naming a module in `<PREFIX>_MODULES` that is not registered is a startup error,
   not a silent skip.
+- A module that starts goroutines (a queue worker) or hijacks connections
+  (WebSockets) implements `Stopper` and stops them in `Stop(ctx)`. `Close` calls it
+  after the server stops and before the database closes, in reverse load order.
+  Server shutdown waits for neither, so without `Stop` their last writes hit a closed
+  database. Test it with `webapptest`'s `Serve`/`LiveClient`, because the in-process
+  client cannot hijack.
+- A module that takes uploads needs `webapp.WithRouteBodyLimit` for its upload route.
+  That is an application option, not something the module can set, so document it
+  for whoever assembles the application. The match is on the exact path, so give the
+  upload route a fixed path, not one with URL parameters.
 
 ## Verify
 
-`make test` (both modules), then boot with the module excluded from
+`make test` (all modules), then boot with the module excluded from
 `<PREFIX>_MODULES` and confirm the application still starts and its navigation has
 lost the entry. A module that cannot actually be switched off has not earned the
 name.

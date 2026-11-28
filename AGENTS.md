@@ -14,7 +14,7 @@ end to end.
 ```bash
 gofmt -l .                              # must print nothing
 go vet ./...                            # root module only
-make vet                                # BOTH modules: root and examples
+make vet                                # ALL modules: root, examples, blob/s3
 CGO_ENABLED=1 go test -count=1 ./...    # full suite
 make all                                # fmt, vet, build, test
 make tidy                               # per-module go mod tidy
@@ -23,10 +23,13 @@ make tidy                               # per-module go mod tidy
 `CGO_ENABLED=1` is required: the tests open real SQLite databases in
 `TempDir`. A run without it fails in a way unrelated to your change.
 
-**Never call a change green after testing one module.** `examples/` is a separate
-Go module (`github.com/the-maldridge/webapp/examples`) and only `make vet`,
-`make build`, and `make test` reach it. It exists as its own module because it
-depends on a theme that depends on the framework; inlining it would close a cycle.
+**Never call a change green after testing one module.** There are three: the root,
+`examples/` (`github.com/the-maldridge/webapp/examples`), and `blob/s3/`. Only
+`make vet`, `make build`, and `make test` reach all three. `examples/` is its own
+module because it depends on a theme that depends on the framework, so inlining it
+would create a cycle; `blob/s3` is its own module for the reason given below. Both
+resolve the framework through a `replace` directive during development, so
+`GOWORK=off` alone does not prove they build against a published version.
 
 ## Module graph
 
@@ -60,6 +63,9 @@ published version.
 | Guard a route | `go doc github.com/the-maldridge/webapp.Router.Guard`, then DESIGN §7.3, §7.4 |
 | Add a module | DESIGN §9 and `go doc github.com/the-maldridge/webapp.ModuleInfo` |
 | Add file upload/serve | `go doc github.com/the-maldridge/webapp/blob`, then DESIGN §16 |
+| Accept a large request body | `go doc github.com/the-maldridge/webapp.WithRouteBodyLimit`, then DESIGN §8, §16 |
+| Report a write's result after a redirect | `go doc github.com/the-maldridge/webapp.App.Flash` and `.../auth.Flash` |
+| Stop a background worker or hijacked connections | `go doc github.com/the-maldridge/webapp.Stopper`, then DESIGN §9 |
 | Add an auth mechanism | `go doc github.com/the-maldridge/webapp/auth.WithMechanism` and `...auth.Service.TokenMechanisms`, then DESIGN §7.6 |
 | Query or migrate | `go doc github.com/the-maldridge/webapp/db`, then DESIGN §6 |
 | Write a test | `go doc github.com/the-maldridge/webapp/webapptest` and `.../testas`, then DESIGN §13 |
@@ -86,7 +92,11 @@ Same reason `testas.As` cannot satisfy a guard, and that is deliberate.
 The password chain and the token chain are independent. `WithOnlyMechanisms`
 drops local passwords only; bearer tokens still resolve against the database, and
 `WithOnlyTokenMechanisms` does not touch the password chain. Orthogonality is the
-feature (directory passwords plus revocable database tokens).
+feature (directory passwords plus revocable database tokens). `SetDisabled` is
+not chain-specific: a disabled account loses its password *and* its database
+tokens (`ErrAccountDisabled`), while an identity with tokens but no account (a
+machine principal) is unaffected. Sessions already issued to a disabled account
+still last until they expire.
 
 Mechanism errors are split: an error answering "is this credential correct"
 (`ErrUnknownAccount`, `ErrBadCredential`, `ErrAccountDisabled`, authware's
@@ -98,7 +108,15 @@ Sessions carry groups, so group changes take effect one session lifetime later.
 
 `AUTHWARE_SESSION_KEY` is root authority. Production refuses to boot without it.
 The session cookie is named from the environment prefix (`session` with the default
-prefix), is `Secure` unless debug is on, and is `SameSite=Lax`.
+prefix), is `Secure` unless debug is on, and is `SameSite=Lax`. So are the other two
+cookies: CSRF is `<prefix>_csrf_token` (read `Service.CSRFName()`; the *form field*
+stays `csrf_token`), and the flash cookie is the session cookie's name plus `_flash`.
+Never hard-code a cookie name: two applications on one host share a cookie jar
+regardless of port.
+
+A flash is taken on the next render, whether or not the page prints it. A theme
+that does not render `flash` loses every message without an error, and
+`themetest.Check` does not catch that.
 
 CSRF is skipped only for a request carrying a *verified* `Authorization` header.
 CSRF failure is 403, missing identity is 401. Login and logout handlers are
@@ -116,12 +134,21 @@ list, and `X-Content-Type-Options: nosniff` on every response. `image/svg+xml` i
 kept off the default list on purpose — it is a scripting container wearing an image's
 MIME type. The serve path answers 404, never 400, for a malformed key: a 400 would
 make the endpoint an oracle for the key grammar. The framework's global request-body
-limit sits in front of `PutHandler` and must be raised for the upload route, since
-`WithMaxFileBytes` bounds each file, not the request.
+limit sits in front of `PutHandler`, and `WithMaxFileBytes` bounds each file, not the
+request. Raise the limit for the upload route alone with
+`WithRouteBodyLimit(method, path, n)`, never globally with `WithMaxBodyBytes`: the
+CSRF check reads form bodies before authentication, so a global raise applies to
+anonymous requests too. The route limit is matched on the **exact** path before
+routing, so a route with URL parameters (`/media/{id}/upload`) cannot have one. The
+CSRF check finds a multipart token by reading parts until it reaches the token field,
+and refuses the request if a file part comes first: `{{ csrfInput }}` goes before file
+inputs.
 
 ## Don'ts
 
-- Don't hand-edit generated or vendored theme assets; run `make generate`.
+- Don't hand-edit a theme's vendored assets. The framework has none left (the
+  builtin theme's stylesheet is hand-written source); third-party themes commit
+  their bundles in their own repositories, and those are changed there.
 - Don't add a new mechanism interface shaped like authware's but named
   differently. That divergence is what the aliases removed; don't reintroduce it.
 - Don't push to a remote or cut a tag without being asked.
