@@ -48,9 +48,10 @@ framework's checkout except through a sibling clone.
 Call `themetest.Check(t, name, tree, static, required)` from the theme's own test
 package. It runs every rule construction applies, with no application built. It is
 the only automated check a theme has: the framework cannot see a theme until it is
-imported, and by then startup has already decided. It checks templates, blocks, and
-links. It does not check template *variables*, so a missing `flash` still passes. Set
-one and confirm it appears.
+imported, and by then startup has already decided. It checks templates, blocks,
+links, and `flash`, rendering the base layout once per kind. It does not check other
+template variables (`siteTitle`, `navElements`, `user`, `csrfInput`), so confirm by
+eye that a real page shows them.
 
 Then check by eye that an application page extending `@core/base.p2` picks the theme
 up without editing anything, since that is the contract the namespace exists to make

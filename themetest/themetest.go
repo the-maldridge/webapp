@@ -14,9 +14,11 @@
 // visual defect, it is a framework that cannot explain a failure, discovered at
 // the worst possible moment by whoever is least able to investigate it.
 //
-// The framework enforces the same rules at startup, through the same lookup, so a
-// theme cannot pass here and be refused in somebody's application, or the other way
-// round.
+// The framework enforces the same structural rules at startup, through the same
+// lookup, so a theme cannot pass here and be refused in somebody's application, or
+// the other way round. One check is stricter here than at startup: the flash check
+// renders the layout, which startup does not do, so a theme that fails it still
+// boots and simply loses its flash messages.
 package themetest
 
 import (
@@ -75,6 +77,115 @@ func Check(t *testing.T, name string, tree fs.FS, static fs.FS, required []strin
 		t.Run(name+"/stylesheets-resolve", func(t *testing.T) {
 			checkStylesheets(t, name, tree, static)
 		})
+	}
+	t.Run(name+"/flash-rendered", func(t *testing.T) {
+		checkFlash(t, name, tree)
+	})
+}
+
+// Flash mirrors the template-visible fields of auth.Flash, which a theme reads
+// as flash.Kind and flash.Message. It is a copy rather than an import because
+// this package depends only on tmpl and the standard library; the core's tests
+// assert the two have the same fields, so the copy cannot quietly drift.
+type Flash struct {
+	Kind    string
+	Message string
+}
+
+// FlashKinds are the kinds a theme is expected to tell apart, the values of
+// auth.FlashInfo, FlashSuccess, FlashWarning, and FlashError. The core's tests
+// assert the two lists agree.
+var FlashKinds = []string{"info", "success", "warning", "error"}
+
+// flashProbe is the message checkFlash renders. It carries markup so that the
+// same render shows whether the theme escapes the message.
+const (
+	flashProbe        = `themetest-flash <b>probe</b>`
+	flashProbeEscaped = `themetest-flash &lt;b&gt;probe&lt;/b&gt;`
+	flashProbeRaw     = `<b>probe</b>`
+)
+
+// checkFlash asserts the base layout renders a pending flash message, escaped,
+// in a way that depends on its kind.
+//
+// This is the failure the other checks cannot see, because it is a template
+// variable rather than a template or a block: the framework takes the flash on
+// the next render, which clears its cookie, whether or not the layout prints
+// it. A layout without it compiles, publishes every block, and loses every
+// message an application sets, and the page looks finished.
+//
+// The message is checked for escaping because it is often built from user
+// input ("Deleted <title>"), so a theme that marks it safe has an injection
+// hole. The kind is checked only for having some effect: whether a theme shows
+// it with a class, an icon, or a word is the theme's choice, but rendering all
+// four identically leaves an error looking like a success.
+func checkFlash(t *testing.T, name string, tree fs.FS) {
+	t.Helper()
+
+	reg := tmpl.New()
+	if err := reg.Mount(Namespace, tree); err != nil {
+		t.Fatalf("Mount: %v", err)
+	}
+	r, err := tmpl.NewRenderer(reg)
+	if err != nil {
+		t.Fatalf("NewRenderer: %v", err)
+	}
+	base := "@" + Namespace + "/base.p2"
+
+	without, err := r.RenderString(base, map[string]any{})
+	if err != nil {
+		t.Fatalf("theme %q: rendering %s with no flash: %v", name, base, err)
+	}
+
+	// Each failure is collected per kind and reported once, naming the kinds,
+	// because a theme that drops the message usually drops it for all four.
+	byKind := map[string]string{}
+	var unescaped, missing []string
+	for _, kind := range FlashKinds {
+		out, err := r.RenderString(base, map[string]any{
+			"flash": Flash{Kind: kind, Message: flashProbe},
+		})
+		if err != nil {
+			t.Errorf("theme %q: rendering %s with a %q flash: %v", name, base, kind, err)
+			continue
+		}
+		switch {
+		case strings.Contains(out, flashProbeRaw):
+			unescaped = append(unescaped, kind)
+		case !strings.Contains(out, flashProbeEscaped):
+			missing = append(missing, kind)
+		}
+		byKind[kind] = out
+	}
+	if len(unescaped) > 0 {
+		t.Errorf("theme %q: %s renders flash.Message unescaped (kinds: %s); a message built from user "+
+			"input then injects markup into every page that shows it",
+			name, base, strings.Join(unescaped, ", "))
+	}
+	if len(missing) > 0 {
+		t.Errorf("theme %q: %s does not render flash.Message (kinds: %s); the framework takes the "+
+			"flash on the next render whether or not the page prints it, so every message an "+
+			"application sets with App.Flash is lost",
+			name, base, strings.Join(missing, ", "))
+	}
+
+	// Comparing kinds says nothing more when a render failed or the flash
+	// changed nothing at all; both are reported above.
+	if len(byKind) != len(FlashKinds) {
+		return
+	}
+	for _, out := range byKind {
+		if out == without {
+			return
+		}
+	}
+	distinct := map[string]bool{}
+	for _, out := range byKind {
+		distinct[out] = true
+	}
+	if len(distinct) == 1 {
+		t.Errorf("theme %q: %s renders every flash kind identically; flash.Kind (%s) has to change "+
+			"something, or an error looks like a success", name, base, strings.Join(FlashKinds, ", "))
 	}
 }
 

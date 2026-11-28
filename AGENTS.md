@@ -115,8 +115,9 @@ Never hard-code a cookie name: two applications on one host share a cookie jar
 regardless of port.
 
 A flash is taken on the next render, whether or not the page prints it. A theme
-that does not render `flash` loses every message without an error, and
-`themetest.Check` does not catch that.
+that does not render `flash` loses every message without an error.
+`themetest.Check` renders the base layout with a flash of each kind and fails a
+theme that drops it, prints it unescaped, or renders every kind the same.
 
 CSRF is skipped only for a request carrying a *verified* `Authorization` header.
 CSRF failure is 403, missing identity is 401. Login and logout handlers are

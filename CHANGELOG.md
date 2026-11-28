@@ -68,6 +68,15 @@ the old and new signatures.
   message is lost. The lower-level `auth.Service.SetFlash` and `TakeFlash` are
   exported for code that renders without `App.View`.
 
+- **Breaking (for theme test suites):** `themetest.Check` runs a new
+  `flash-rendered` subtest. It renders `@core/base.p2` with a flash of each kind
+  and fails a theme whose layout does not print `flash.Message`, prints it
+  unescaped, or renders all four kinds identically. A theme that passed before
+  fails after upgrading until its base layout renders the flash; the builtin
+  theme's `base.p2` has the minimal form. `themetest.Flash` and
+  `themetest.FlashKinds` are the values it renders with, mirroring `auth.Flash`
+  and the `auth.Flash*` kinds.
+
 - `webapp.Stopper` (`Stop(ctx) error`), a module capability. `Close` stops every
   module that implements it after the server has stopped taking requests and
   before the database closes, in reverse load order so a module stops before the

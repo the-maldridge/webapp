@@ -4,12 +4,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/the-maldridge/webapp"
 	"github.com/the-maldridge/webapp/auth"
+	"github.com/the-maldridge/webapp/themetest"
 	"github.com/the-maldridge/webapp/webapptest"
 )
 
@@ -97,5 +100,29 @@ func TestFlashValidates(t *testing.T) {
 	bare := webapptest.NewApp(t)
 	if err := bare.Flash(rec, auth.FlashInfo, "hi"); err == nil {
 		t.Error("Flash without authentication installed did not fail")
+	}
+}
+
+// TestThemetestFlashMatchesAuth keeps themetest's copy of the flash in step with
+// the real one. themetest cannot import auth, so it renders a theme with a
+// mirror; a field renamed here and not there would let a theme pass the check
+// while reading a name the framework no longer sets.
+func TestThemetestFlashMatchesAuth(t *testing.T) {
+	mirror, real := reflect.TypeOf(themetest.Flash{}), reflect.TypeOf(auth.Flash{})
+	for i := range mirror.NumField() {
+		f := mirror.Field(i)
+		got, ok := real.FieldByName(f.Name)
+		if !ok {
+			t.Errorf("themetest.Flash has %s, which auth.Flash does not", f.Name)
+			continue
+		}
+		if got.Type != f.Type {
+			t.Errorf("themetest.Flash.%s is %v, auth.Flash.%s is %v", f.Name, f.Type, f.Name, got.Type)
+		}
+	}
+
+	kinds := []string{auth.FlashInfo, auth.FlashSuccess, auth.FlashWarning, auth.FlashError}
+	if !slices.Equal(themetest.FlashKinds, kinds) {
+		t.Errorf("themetest.FlashKinds = %v, auth's kinds are %v", themetest.FlashKinds, kinds)
 	}
 }
