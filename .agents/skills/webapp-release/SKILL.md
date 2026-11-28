@@ -1,93 +1,186 @@
 ---
 name: webapp-release
-description: Use when cutting a release of the webapp framework, when tagging a version, when updating CHANGELOG.md for a release, or when re-pinning the example module after a tag.
+description: Use when cutting a release of the webapp framework, when tagging a version of webapp, blob/s3, or a theme, when updating CHANGELOG.md for a release, when re-pinning the example module or a theme after a tag, or when writing GitHub releases for those tags.
 ---
 
 # Cut a release of webapp
 
-The module is `github.com/the-maldridge/webapp`. It is alpha software: the version is
-`[major].[minor].[patch]`, and until `v1.0.0` a breaking change may ship under any of
-those three positions. Take the number from the person asking for the release instead of
-deriving it from semantic versioning, and state the number you cut in the report. What a
-release owes its callers whatever the number says is a `CHANGELOG.md` entry that marks
-breaking changes and shows the old and new signatures.
+A release is up to four tags in three repositories, plus the example module's re-pin:
 
-Tagging and pushing are both things to do only when asked.
+| Module | Repository | Tag form |
+|---|---|---|
+| `github.com/the-maldridge/webapp` | this one | `v<version>` |
+| `github.com/the-maldridge/webapp/blob/s3` | this one, nested module | `blob/s3/v<version>` |
+| `github.com/the-maldridge/webapp-bulma` | its own (sibling clone `../webapp-bulma`) | `v<version>` |
+| `github.com/the-maldridge/webapp-pico` | its own (sibling clone `../webapp-pico`) | `v<version>` |
+| `github.com/the-maldridge/webapp/examples` | this one | never tagged; re-pinned last |
 
-## Procedure
+It is alpha software: until `v1.0.0` a breaking change may ship under any position of
+`[major].[minor].[patch]`. **Take every number from the person asking**, and do not derive
+one from semantic versioning. Ask for all of them in one question at the start: the root,
+each theme that will be re-tagged, and `blob/s3` (its first tag was `blob/s3/v0.0.1`,
+versioned independently of the root). Give the last published tag of each so they can choose.
+State every number you cut in the report.
 
-1. Confirm the tree is clean and green: `make all`, then `make tidy` and
-   `git status`. This is fmt, vet, build, and test across all three modules (root,
-   `examples/`, `blob/s3/`); a root-module `go test` is not sufficient, because
-   `examples/` carries the integration tests. A tidy that changes a `go.sum` is a
-   finding, not noise: commit it before tagging.
-2. Confirm every dependency of every module resolves to a real tag:
+Tagging, pushing, and publishing GitHub releases are each done only when asked. "Cut the
+release" covers tagging the root. The sub-modules and themes cannot be re-pinned until the
+root tag is *pushed*, so stop there and ask unless pushing was already authorized.
+
+## 1. Before the root tag
+
+1. **Green across all three modules, and tidy:**
    ```bash
-   grep -E 'v[0-9]+\.[0-9]+\.[0-9]+-' go.mod examples/go.mod blob/s3/go.mod   # pseudo-versions
-   grep -n '^replace' go.mod examples/go.mod blob/s3/go.mod                  # dev-only redirects
+   make all && make tidy && git status --short
+   for m in . examples blob/s3; do (cd $m && GOWORK=off go mod tidy -diff) || echo "untidy: $m"; done
    ```
-   During development `examples/` and `blob/s3/` both `replace` the framework with
-   this checkout (and `blob/s3` requires the placeholder `v0.0.0`). That is expected
-   *before* the root tag and is undone in step 8; it must not survive into a tag of
-   either sub-module.
-   A `+` suffix or a `-0.yyyymmdd...` pseudo-version means the framework is about to
-   publish a public API that names an untagged commit of someone else's repository.
-   Tag the dependency (or ask its maintainer to) and re-run `go get <dep>@<tag>`
-   before tagging here. Neither the build nor `make all` notices this; only the proxy's
-   version list does, so `go list -m -versions <dep>` is the check.
-3. Confirm `LICENSE` exists at the repository root. A module published without one is
-   "all rights reserved" to anyone who runs `go get`, and the build gives no warning.
-4. Move everything under `## Unreleased` in `CHANGELOG.md` into a
-   `## v<version> - <date>` section. Mark anything that breaks a caller as
-   **Breaking**, and for a signature change include the old and new forms in a table:
-   a consumer should be able to fix their code from the changelog alone. Add a short
-   `### Added`, `### Changed`, or `### Fixed` for the rest, phrased as what changed for
-   the person upgrading rather than which files moved.
-5. Leave a fresh empty `## Unreleased` above it.
-6. Commit the changelog and the release content.
-7. Tag it annotated: `git tag -a v<version> -m "webapp v<version>"`. (`v0.0.1` is a
-   lightweight tag; an annotated one carries the release date and who made it, which is
-   the only provenance anyone has months later.)
-8. Re-pin the sub-modules against the tag. None of this can happen before the tag
-   exists, which is why it is a second commit; and the tag has to be pushed before
-   the proxy can serve it, so this step waits for the person who pushes.
-   - **Drop the `replace` first.** With it in place `go get` records the new version
-     and the build keeps using the checkout, so every check below passes without
-     proving anything.
-   - `blob/s3`, released after the root:
-     ```bash
-     cd blob/s3 && go mod edit -dropreplace github.com/the-maldridge/webapp \
-       && go get github.com/the-maldridge/webapp@v<version> && go mod tidy
-     ```
-     Its tag is path-prefixed: `git tag -a blob/s3/v<s3-version> -m "webapp/blob/s3 v<s3-version>"`.
-   - `examples`, last, because it pins the framework, `blob/s3` if it uses it, and a
-     theme:
-     ```bash
-     cd examples && go mod edit -dropreplace github.com/the-maldridge/webapp \
-       && go get github.com/the-maldridge/webapp@v<version> && go mod tidy
-     ```
-   Confirm with `GOWORK=off make vet` and `GOWORK=off make test` that both compile
-   against what was actually published.
-9. Do not push. Report the tag and leave pushing to the person who asked.
+   `make all` is fmt, vet, build, and test over the root, `examples/`, and `blob/s3/`. A tidy
+   that changes a `go.sum` is a finding to commit before tagging. `go.work` can hide it, which
+   is why the second line turns the workspace off.
 
-## Checks that pay for themselves
+2. **The changelog covers what shipped.** Writing the changelog is not a step at release
+   time, so it drifts. Expect the `## Unreleased` section to be missing entries. List the
+   commits that never touched it:
+   ```bash
+   prev=$(git describe --tags --abbrev=0 --match 'v*')
+   for c in $(git rev-list --reverse $prev..HEAD); do
+     git show --name-only --format= $c | grep -qx CHANGELOG.md || git log -1 --format='%h %s' $c
+   done
+   ```
+   Pins, tidies, and doc-only commits need no entry. Every feature, behavior change, and
+   fix does. Read the diff of each, not just its subject line.
 
-- `go doc -all ./... ` for any exported name that appeared without an example, if the
-  release adds public surface.
-- Grep `CHANGELOG.md` for identifiers that no longer exist. A changelog naming a method
-  that was renamed twice is worse than no changelog.
-- If a change alters what a caller must write, `MIGRATING.md` gets a paragraph in the
-  same release. It is the document a person hits when the changelog says "breaking".
-- `GOWORK=off go vet ./...` inside `examples/`, which proves the example builds against
-  the published framework rather than whatever the workspace happens to be pointing at,
-  but only once its `replace` is gone. With the `replace` still there it proves nothing.
-- If the release changes what a theme must render (a new template variable such as
-  `flash`, a new block, a new required template), check that each theme renders it
-  before announcing the feature. Missing support fails silently.
+3. **Breaking is about behavior, not only signatures.** Mark **Breaking** anything a
+   deployment or a caller would notice after upgrading, even when nothing fails to compile:
+   - a renamed cookie, header, or config key (CSRF cookie gaining the env prefix);
+   - something refused that used to be accepted (disabled accounts losing their tokens);
+   - a test helper that got stricter (a new `themetest.Check` rule fails theme suites that
+     passed before). Say who it breaks: "Breaking (for theme test suites)".
 
-The themes are separate repositories with their own tags: `webapp-bulma` and
-`webapp-pico`. Releasing this one releases neither. Order across repositories is: this
-root tag; then each theme re-pinned to it and tagged; then `blob/s3`; then `examples`,
-re-pinned to the new framework *and* the new theme tags. `examples/go.mod` pins a
-theme version. Check whether that theme has untagged commits the example now needs
-(`git -C ../webapp-bulma log $(git -C ../webapp-bulma describe --tags --abbrev=0)..HEAD`).
+   Give old and new forms in a table, and say what to do about it, so a consumer can
+   upgrade from the changelog alone. `MIGRATING.md` covers moving onto webapp from
+   `net/http` or `authware`, not upgrading between versions. A version-to-version break
+   belongs in the changelog, not there.
+
+4. **New public surface has an `Example`.** Examples are compiled by `go test`; prose isn't.
+   List the exported declarations added since the last tag, then check each one against
+   `func Example…` in that package's `example_test.go`:
+   ```bash
+   git diff $prev..HEAD -- '*.go' ':!*_test.go' ':!examples/**' \
+     | grep -E '^\+(func (\(([a-z]+ )?\*?[A-Z][^)]*\) )?[A-Z][A-Za-z0-9]*\(|type [A-Z][A-Za-z0-9]* )'
+   ```
+   Also update any comment that lists a closed set the release extended. For example, the
+   module capability list in `example_test.go` was missing `Stopper` when it shipped.
+
+5. **Every identifier the new changelog section names still exists:** run
+   `go doc <pkg> <Name>` for each one in backticks. Pass `./auth` and the symbol as two
+   arguments; splitting `./auth.Flash` on the dot gives false misses.
+
+6. **Agent docs are current.** `AGENTS.md` and `.agents/skills/*/SKILL.md` describe the
+   module set, cookie names, capability lists, and the theme contract. A release that
+   changes any of those makes them stale, and nothing tests them. Check them for claims the
+   release falsified.
+
+7. **Dependencies resolve to tags:**
+   ```bash
+   grep -nE 'v[0-9]+\.[0-9]+\.[0-9]+-0\.' go.mod examples/go.mod blob/s3/go.mod   # pseudo-versions
+   grep -n '^replace' go.mod examples/go.mod blob/s3/go.mod                       # dev redirects
+   ```
+   A *direct* dependency on a pseudo-version means the public API names an untagged commit
+   of someone else's repository: get it tagged and `go get <dep>@<tag>` first. An
+   *indirect* one inherited unchanged from the previous release, pinned by an upstream
+   (e.g. `jackc/pgservicefile` through pgx), is not ours to fix. Note it and go on.
+   The `replace` in `examples/` and `blob/s3/` (and `blob/s3`'s placeholder `v0.0.0`
+   require) is expected here; it is removed in section 3.
+
+8. **Themes pass against the framework you are about to tag.** With the workspace pointing
+   the sibling clones at this checkout, run each theme's suite:
+   ```bash
+   for d in ../webapp-bulma ../webapp-pico; do (cd $d && CGO_ENABLED=1 go test -count=1 ./...); done
+   ```
+   A new `themetest` rule or template variable fails here, before the tag, instead of
+   after the theme re-pins. If a theme fails, fix and commit it in its own repository now.
+
+9. `LICENSE` exists at the root. A module published without one is "all rights reserved".
+
+## 2. Tag and push the root
+
+1. Move `## Unreleased` into `## v<version> - <date>`, leave a fresh empty
+   `## Unreleased` above it, and if `blob/s3` is in this release say in its entry that it
+   is tagged separately. Commit as `Release v<version>`.
+2. `git tag -a v<version> -m "webapp v<version>"`. Use annotated tags only; they carry the
+   date and the tagger.
+3. Before pushing, `git log --oneline origin/master..master`. The remote can be well
+   behind (v0.0.3 pushed 16 commits), and the person should hear what a push publishes.
+   Then `git push origin master v<version>`.
+4. Confirm the proxy serves it, from outside the workspace:
+   ```bash
+   (cd /tmp && GOWORK=off go list -m -json github.com/the-maldridge/webapp@v<version>)
+   ```
+
+## 3. Re-pin and tag, in this order
+
+Everything below runs with `GOWORK=off`, which forces resolution through the proxy. Under
+the workspace every check passes against the local checkout and proves nothing.
+
+1. **Each theme**, in its own repository:
+   ```bash
+   git log --oneline origin/master..HEAD        # tell the person: pushing publishes all of it
+   GOWORK=off go get github.com/the-maldridge/webapp@v<version> && GOWORK=off go mod tidy
+   GOWORK=off go vet ./... && GOWORK=off CGO_ENABLED=1 go test -count=1 ./...
+   ```
+   Commit as `Pin webapp v<version>`, `git tag -a v<theme-version> -m "webapp-bulma v<…>"`,
+   push branch and tag. A theme can carry unpushed commits nobody in this session made.
+   List them before pushing.
+
+2. **`blob/s3`**. `go get` cannot upgrade from the placeholder `v0.0.0` (there is no such
+   revision to resolve), so set the require directly:
+   ```bash
+   cd blob/s3
+   go mod edit -dropreplace github.com/the-maldridge/webapp \
+              -require=github.com/the-maldridge/webapp@v<version>
+   GOWORK=off go mod tidy && GOWORK=off go vet ./... && GOWORK=off CGO_ENABLED=1 go test -count=1 ./...
+   ```
+   `-dropreplace` also removes the comment above the directive. Commit,
+   `git tag -a blob/s3/v<s3-version> -m "webapp/blob/s3 v<s3-version>"`, push, and confirm with
+   `go list -m` as above. After this, `blob/s3` builds against the published framework
+   unless the workspace is present. A change that spans both needs the `replace` back until
+   the next tag.
+
+3. **`examples`**, last, because it pins the framework, a theme, and `blob/s3` if it imports
+   it:
+   ```bash
+   cd examples
+   go mod edit -dropreplace github.com/the-maldridge/webapp
+   GOWORK=off go get github.com/the-maldridge/webapp@v<version> github.com/the-maldridge/webapp-bulma@v<bulma-version>
+   GOWORK=off go mod tidy
+   ```
+   Then from the root, `GOWORK=off make vet build test`, which covers all three modules
+   against what was published. Commit and push; no tag.
+
+**Drop every `replace` before `go get`.** With it in place `go get` writes the new version
+into `go.mod` while the build keeps reading the checkout, so every check passes and none of
+them tested the release.
+
+## 4. GitHub releases (when asked)
+
+One per tag, titled with the tag (`blob/s3 v0.0.1` for the nested module), all created with
+`--verify-tag`:
+
+- **Root**: the changelog section verbatim, under a short header that says it is alpha
+  and links the companion releases. Pass `--latest`.
+- **`blob/s3`**: what the module is, the `go get` line, the framework version it requires,
+  and how to run its live-bucket tests. Pass `--latest=false`, or it takes the Latest badge
+  from the root release in the same repository.
+- **Themes** have no changelog. Write the notes from `git log <prev-tag>..<new-tag>` bodies,
+  grouped as Added/Changed, and state the framework version they now require.
+
+Link a nested tag as `releases/tag/blob/s3/v0.0.1`, the form `gh` returns, not
+percent-encoded. Write the notes to files in the scratchpad and pass `--notes-file`. After
+creating them, `gh release list` in each repository confirms which one holds Latest.
+
+## Report
+
+Name each tag cut and pushed. Say what each push published beyond the release commit. List
+anything accepted rather than fixed (an inherited indirect pseudo-version), and anything
+left for the person: an unchosen version number, an unpushed theme, an unwritten GitHub
+release.
