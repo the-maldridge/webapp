@@ -149,6 +149,14 @@ func (a *App) View(w http.ResponseWriter, r *http.Request, name string, ctx Cont
 // re-rendered rejections.
 func (a *App) renderWithStatus(w http.ResponseWriter, r *http.Request, status int, name string, ctx Context) {
 	data := a.baseContext(r)
+	// A pending flash is taken here, before anything is written, because
+	// taking it clears its cookie. Every page a client renders therefore
+	// shows it once, whichever page that is.
+	if a.auth != nil {
+		if f, ok := a.auth.TakeFlash(w, r); ok {
+			data["flash"] = f
+		}
+	}
 	for k, v := range ctx {
 		data[k] = v
 	}
@@ -338,6 +346,22 @@ func (a *App) defaultErrorPage(w http.ResponseWriter, r *http.Request, status in
 		fmt.Fprintf(w, "<p>Reference: %s</p>", html.EscapeString(id))
 	}
 	fmt.Fprint(w, "</body></html>")
+}
+
+// Flash stores a one-time message for the next page the client renders, the
+// way to report the result of a write that answers with SeeOther. Kind is one
+// of auth.FlashInfo, FlashSuccess, FlashWarning, or FlashError; the theme
+// renders the message as a notice of that kind, and templates read it as
+// flash.Kind and flash.Message.
+//
+// It needs authentication installed, because the cookie is sealed with a key
+// derived from the session key; without it, Flash returns an error and sets
+// nothing.
+func (a *App) Flash(w http.ResponseWriter, kind, message string) error {
+	if a.auth == nil {
+		return errors.New("webapp: Flash needs authentication installed (InstallAuth)")
+	}
+	return a.auth.SetFlash(w, kind, message)
 }
 
 // SeeOther answers a successful mutation with 303, which is the correct

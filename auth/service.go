@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/meehow/securebytes"
 	authware "github.com/the-maldridge/authware"
 	"github.com/the-maldridge/webapp/db"
 	"golang.org/x/crypto/bcrypt"
@@ -113,6 +114,10 @@ type Service struct {
 
 	// csrfKey signs CSRF tokens. Derived, never equal to sessionKey.
 	csrfKey []byte
+
+	// flashCodec seals flash messages, under a key derived from the
+	// session key; see flash.go.
+	flashCodec *securebytes.SecureBytes
 
 	// deny renders refusals. The core replaces it so that denials get the
 	// application's error pages and content negotiation.

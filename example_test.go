@@ -337,3 +337,18 @@ func (repo *taskRepo) Routes(rt webapp.Router) {
 		return nil
 	})
 }
+
+func ExampleApp_Flash() {
+	var app *webapp.App // built with New and InstallAuth
+
+	// A write reports its result on the page the redirect lands on. The theme
+	// renders the flash there once; templates can also read flash.Kind and
+	// flash.Message.
+	save := func(w http.ResponseWriter, r *http.Request) {
+		if err := app.Flash(w, auth.FlashSuccess, "Task saved."); err != nil {
+			log.Print(err)
+		}
+		app.SeeOther(w, r, "/tasks")
+	}
+	_ = save
+}

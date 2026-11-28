@@ -81,6 +81,18 @@ code, pre { font-family: var(--wa-mono); font-size: 0.9em; }
 
 .site-build { margin: 0; font-size: 0.8em; }
 
+/* A one-time notice from App.Flash, above the page's content. */
+.flash {
+  margin: 0 0 var(--wa-space);
+  padding: calc(var(--wa-space) / 2) var(--wa-space);
+  border: 1px solid var(--wa-line);
+  border-left: 4px solid var(--wa-accent);
+  border-radius: var(--wa-radius);
+  background: var(--wa-bg-alt);
+}
+.flash-warning { border-left-color: #b5835a; }
+.flash-error { border-left-color: var(--wa-danger); }
+
 .site-nav {
   display: flex;
   flex: 1 1 auto;

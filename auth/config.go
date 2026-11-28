@@ -287,6 +287,12 @@ func (s *Service) applySettings() error {
 	}
 	s.csrfKey = csrfKey
 
+	flashCodec, err := newFlashCodec(s.sessionKey)
+	if err != nil {
+		return err
+	}
+	s.flashCodec = flashCodec
+
 	if s.deny == nil {
 		s.deny = defaultDenialHandler
 	}

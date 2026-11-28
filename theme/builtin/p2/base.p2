@@ -16,6 +16,7 @@
     </header>
 
     <main class="site-main" id="main">
+      {% if flash %}<p class="flash flash-{{ flash.Kind }}" role="status">{{ flash.Message }}</p>{% endif %}
       {% block content %}{% endblock %}
     </main>
 
