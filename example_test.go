@@ -6,6 +6,7 @@
 package webapp_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -321,8 +322,8 @@ func ExampleWithModule() {
 
 // taskRepo is the value the example module's factory returns. Which contributions a
 // module makes is decided by the interfaces its value implements from a fixed list:
-// RouteContributor, Templater, Staticer, Navigator, Component, Migrator. There is
-// no hook set beyond that list, which is what keeps a module's behavior readable
+// RouteContributor, Templater, Staticer, Navigator, Component, Migrator, Stopper.
+// There is no hook set beyond that list, which is what keeps a module's behavior readable
 // from its type.
 type taskRepo struct{ d *db.DB }
 
@@ -362,5 +363,53 @@ func ExampleWithRouteBodyLimit() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer a.Close()
+}
+
+// queueWorker is a module value with a goroutine of its own, which makes it a
+// webapp.Stopper.
+type queueWorker struct {
+	d    *db.DB
+	stop chan struct{}
+	done chan struct{}
+}
+
+func (q *queueWorker) run() {
+	defer close(q.done)
+	// A real worker selects on its job channel here as well, writing each
+	// result through q.d, and returns when stop closes.
+	<-q.stop
+}
+
+// Stop runs after the server has stopped taking requests and before the
+// database closes, so the worker's last write still has a database to go to.
+// It waits for the worker, but no longer than the shutdown timeout in ctx.
+func (q *queueWorker) Stop(ctx context.Context) error {
+	close(q.stop)
+	select {
+	case <-q.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func ExampleStopper() {
+	a, err := webapp.New(
+		webapp.WithEnvPrefix("QUEUE"),
+		webapp.WithModules("queue"),
+		webapp.WithModule(webapp.ModuleInfo{
+			Name: "queue",
+			Factory: func(s *webapp.Scope) (any, error) {
+				q := &queueWorker{d: s.DB(), stop: make(chan struct{}), done: make(chan struct{})}
+				go q.run()
+				return q, nil
+			},
+		}),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Close stops the queue module, then closes the database.
 	defer a.Close()
 }
