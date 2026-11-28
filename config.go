@@ -149,6 +149,10 @@ type Config struct {
 	// Zero selects DefaultMaxBodyBytes.
 	MaxBodyBytes int64
 
+	// RouteBodyLimits raise or lower MaxBodyBytes for single routes, keyed
+	// by "METHOD /path" with an exact path. WithRouteBodyLimit adds one.
+	RouteBodyLimits map[string]int64
+
 	// ClientIPHeader names a single-IP header set by a reverse proxy,
 	// for example "X-Real-IP" or "CF-Connecting-IP". It is trusted
 	// because the proxy overwrites it on every request; the header name
@@ -417,6 +421,11 @@ func (c *Config) Validate() error {
 	}
 	if c.MaxBodyBytes < 0 {
 		errs = append(errs, fmt.Errorf("max body size may not be negative, got %d", c.MaxBodyBytes))
+	}
+	for route, n := range c.RouteBodyLimits {
+		if n <= 0 {
+			errs = append(errs, fmt.Errorf("body limit for %q must be positive, got %d", route, n))
+		}
 	}
 	if c.TrustedProxyCount < 0 {
 		errs = append(errs, fmt.Errorf("trusted proxy count may not be negative, got %d", c.TrustedProxyCount))

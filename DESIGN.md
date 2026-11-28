@@ -762,8 +762,8 @@ used, and not only because it is deprecated — it takes the leftmost `X-Forward
 timeout is a slow-loris primitive and an unset write timeout lets one stalled client hold a
 connection, a goroutine, and whatever transaction that handler opened. `SecureHeaders` sets
 `X-Content-Type-Options`, `Referrer-Policy`, and `X-Frame-Options`; applications needing a CSP set
-it explicitly. State-changing request bodies are capped by `WithMaxBodyBytes`, and exceeding the
-cap is a 413 rather than an out-of-memory condition.
+it explicitly. State-changing request bodies are capped by `WithMaxBodyBytes`, per route by
+`WithRouteBodyLimit`, and exceeding the cap is a 413 rather than an out-of-memory condition.
 
 ### 8.3 Errors
 
@@ -1327,6 +1327,15 @@ context; a file part streams through a size limiter that trips `ErrTooLarge` the
 declared object crosses the cap, mid-stream, rather than after. If any part fails, parts
 committed earlier in the request are deleted — rollback is best-effort, and a rollback failure is
 logged, because leaked storage is a smaller emergency than a lost upload.
+
+The CSRF check must not undo this. It used to call `ParseMultipartForm` to find a form-field
+token, which spooled every upload to `os.TempDir` (often a small tmpfs) before the handler ran.
+It now reads parts in order until the token field, gives up at a file part or 64 KiB, and puts
+the bytes it read back in front of the body. Forms render `{{ csrfInput }}` before their file
+inputs; a script sends the `X-CSRF-Token` header. The body limit is the other half: the default
+stays small and `WithRouteBodyLimit(method, path, n)` raises it for the upload route alone. It is
+an option keyed by exact path, not route middleware, because the CSRF check reads the body
+before routing.
 
 `ServeHandler` is allowlist-first. Nothing is rendered inline unless its sniffed type is on the
 inline allowlist — the default holds images, video, audio, plain text, and PDF, and pointedly not

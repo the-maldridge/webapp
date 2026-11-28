@@ -321,9 +321,8 @@ func TestPutZeroFilesIsBadRequest(t *testing.T) {
 }
 
 // TestPutWorksFromParsedForm covers the case where middleware has already
-// called ParseMultipartForm — the framework's CSRF check does this when
-// the token rides in a form field — so r.Body is spent and the handler
-// must work from r.MultipartForm.
+// called ParseMultipartForm, so r.Body is spent and the handler must work
+// from r.MultipartForm.
 func TestPutWorksFromParsedForm(t *testing.T) {
 	store := newFS(t)
 	var got []*blob.Result

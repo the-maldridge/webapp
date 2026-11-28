@@ -270,11 +270,16 @@ func redirectSeeOther(w http.ResponseWriter, target string) {
 	w.WriteHeader(http.StatusSeeOther)
 }
 
+// loginMultipartMemory bounds how much of a multipart sign-in form is held in
+// memory. A sign-in form has no files, and the request body cap bounds the
+// total regardless.
+const loginMultipartMemory = 1 << 20
+
 // parseFormOrFail parses a request body the way the credential handlers need,
 // distinguishing "no body" from "body could not be read".
 func parseFormOrFail(s *Service, r *http.Request) error {
 	if isMultipart(r) {
-		return r.ParseMultipartForm(defaultMultipartMemory)
+		return r.ParseMultipartForm(loginMultipartMemory)
 	}
 	return r.ParseForm()
 }

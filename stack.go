@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -108,19 +109,28 @@ func handlerChain(middleware []func(http.Handler) http.Handler, final http.Handl
 // Without a limit, a client can make the server buffer an arbitrarily
 // large form simply by posting it, and the cost is paid per concurrent
 // request rather than per request that is actually interesting.
+//
+// A route named in Config.RouteBodyLimits gets its own limit instead. The
+// match is on the exact path, before routing, so it holds for everything in
+// the chain, the CSRF check included.
 func (a *App) limitBody(next http.Handler) http.Handler {
 	max := a.Config.MaxBodyBytes
 	if max == 0 {
 		max = DefaultMaxBodyBytes
 	}
+	routes := maps.Clone(a.Config.RouteBodyLimits)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch:
+			limit := max
+			if n, ok := routes[routeKey(r.Method, r.URL.Path)]; ok {
+				limit = n
+			}
 			// Passing the writer lets net/http close the connection once
 			// the limit is exceeded instead of reading the rest of a body
 			// nobody wants.
-			r.Body = http.MaxBytesReader(w, r.Body, max)
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -129,8 +139,8 @@ func (a *App) limitBody(next http.Handler) http.Handler {
 // DefaultMaxBodyBytes bounds a state-changing request body. The number is
 // generous for a text-heavy form and small enough that a hostile client
 // cannot make the server buffer hundreds of megabytes per request.
-// Applications that accept uploads set MaxBodyBytes for the route that
-// needs it.
+// Applications that accept uploads raise it for the route that needs it,
+// with WithRouteBodyLimit.
 const DefaultMaxBodyBytes int64 = 1 << 20
 
 // errMethodNotAllowed distinguishes "this path exists but not for that

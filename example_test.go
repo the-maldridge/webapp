@@ -352,3 +352,15 @@ func ExampleApp_Flash() {
 	}
 	_ = save
 }
+
+func ExampleWithRouteBodyLimit() {
+	// Forms keep the 1 MiB default; the upload route alone takes up to 1 GiB.
+	a, err := webapp.New(
+		webapp.WithEnvPrefix("MEDIA"),
+		webapp.WithRouteBodyLimit(http.MethodPost, "/media/upload", 1<<30),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer a.Close()
+}

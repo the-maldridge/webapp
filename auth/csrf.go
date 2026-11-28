@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -10,6 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -55,11 +59,15 @@ const (
 	csrfPayloadSep = "|"
 )
 
-// defaultMultipartMemory bounds how much of a multipart body is buffered in
-// memory while a CSRF token is read out of it. Anything past it goes to a
-// temporary file, which net/http removes when the request finishes. The value
-// matches net/http's own default; the request body cap bounds the total.
-const defaultMultipartMemory = 32 << 20
+// multipartScanBytes bounds how much of a multipart body the CSRF check reads
+// looking for the token. The token field comes first in a form that renders
+// {{ csrfInput }} at the top, so this is room for it and a few small fields
+// before it, not for a file.
+const multipartScanBytes = 64 << 10
+
+// maxTokenBytes bounds a CSRF token read from a multipart field. A real one
+// is under 200 bytes.
+const maxTokenBytes = 1 << 10
 
 // newCSRFToken returns a signed token bound to an identity, valid for one
 // session lifetime.
@@ -355,9 +363,10 @@ func isUnsafeMethod(method string) bool {
 // tokenFromRequest reads a CSRF token from the request without disturbing a
 // handler's own parsing more than it has to.
 //
-// r.Form is reused when it is already populated. Otherwise the body is
-// parsed, which populates it for the handler as a side effect; that is
-// ParseForm's documented behaviour, not a surprise. A parse failure is not
+// r.Form is reused when it is already populated. Otherwise a URL-encoded body
+// is parsed, which populates it for the handler as a side effect; that is
+// ParseForm's documented behaviour, not a surprise. A multipart body is not
+// parsed: see multipartToken. A parse failure is not
 // reported here: a request whose body cannot be parsed has no token in it,
 // which is the answer the caller needs, and the handler reaches the same body
 // with the same error and reports it as an input problem.
@@ -367,20 +376,80 @@ func (s *Service) tokenFromRequest(r *http.Request) string {
 	}
 
 	if r.Form == nil {
-		var err error
 		if isMultipart(r) {
-			// Multipart bodies need their own parse; ParseForm alone does not
-			// read them.
-			err = r.ParseMultipartForm(defaultMultipartMemory)
-		} else {
-			err = r.ParseForm()
+			token, err := multipartToken(r)
+			if err != nil {
+				s.debugParseFailure(r, err)
+			}
+			return token
 		}
-		if err != nil {
+		if err := r.ParseForm(); err != nil {
 			s.debugParseFailure(r, err)
 			return ""
 		}
 	}
 	return strings.TrimSpace(r.Form.Get(csrfField))
+}
+
+// multipartToken reads the CSRF token from the leading fields of a multipart
+// body and puts the bytes it read back in front of the body, so the handler
+// reads the request unchanged.
+//
+// ParseMultipartForm would do, but it parses the whole body before the
+// handler runs, spooling every file part to os.TempDir: an upload is written
+// once to a directory the application did not choose (often a small tmpfs)
+// before the handler that streams it to storage sees a byte. Instead, the
+// parts are read in order until the token field; a file part, or more than
+// multipartScanBytes, before it means no token. Forms put {{ csrfInput }}
+// before their file inputs; a client that cannot sends the X-CSRF-Token
+// header, which leaves the body untouched.
+func multipartToken(r *http.Request) (string, error) {
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		return "", err
+	}
+	boundary := params["boundary"]
+	if boundary == "" {
+		return "", http.ErrMissingBoundary
+	}
+
+	var seen bytes.Buffer
+	body := r.Body
+	defer func() {
+		r.Body = replayBody{Reader: io.MultiReader(bytes.NewReader(seen.Bytes()), body), Closer: body}
+	}()
+
+	mr := multipart.NewReader(io.TeeReader(io.LimitReader(body, multipartScanBytes), &seen), boundary)
+	for {
+		part, err := mr.NextPart()
+		if err != nil {
+			return "", err
+		}
+		if part.FileName() != "" {
+			return "", errors.New("auth: a file part precedes the CSRF field")
+		}
+		if part.FormName() != csrfField {
+			if _, err := io.Copy(io.Discard, part); err != nil {
+				return "", err
+			}
+			continue
+		}
+		v, err := io.ReadAll(io.LimitReader(part, maxTokenBytes+1))
+		if err != nil {
+			return "", err
+		}
+		if len(v) > maxTokenBytes {
+			return "", errors.New("auth: CSRF field too long")
+		}
+		return strings.TrimSpace(string(v)), nil
+	}
+}
+
+// replayBody is a request body read from a prefix and then the original,
+// closed through the original.
+type replayBody struct {
+	io.Reader
+	io.Closer
 }
 
 // isMultipart reports whether a request body is multipart/form-data, the one

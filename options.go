@@ -128,10 +128,11 @@ func WithLogger(l *slog.Logger) Option {
 	}
 }
 
-// WithMaxBodyBytes bounds a state-changing request body. Applications
-// that accept uploads set this; the default is deliberately small enough
-// that a hostile client cannot make the server buffer a large body per
-// concurrent request.
+// WithMaxBodyBytes bounds a state-changing request body on every route. The
+// default is deliberately small enough that a hostile client cannot make the
+// server buffer a large body per concurrent request; an application that
+// accepts uploads raises the limit for the upload route alone with
+// WithRouteBodyLimit rather than for everything here.
 func WithMaxBodyBytes(n int64) Option {
 	return func(c *Config) error {
 		if n < 0 {
@@ -141,6 +142,36 @@ func WithMaxBodyBytes(n int64) Option {
 		return nil
 	}
 }
+
+// WithRouteBodyLimit sets the body limit of one route, method and exact
+// path, in place of MaxBodyBytes: an upload route takes large bodies while
+// every other route keeps the small default.
+//
+// It is an option rather than route middleware because the limit has to be
+// in place before routing. The CSRF check runs in the middleware chain,
+// ahead of the router, and reads the body of a form POST; a limit raised by
+// middleware on the route would be too late for it, and one lowered there
+// would come after the check had already read an oversized body.
+//
+//	webapp.WithRouteBodyLimit(http.MethodPost, "/media/upload", 1<<30)
+func WithRouteBodyLimit(method, path string, n int64) Option {
+	return func(c *Config) error {
+		if n <= 0 {
+			return fmt.Errorf("WithRouteBodyLimit: limit for %s %s must be positive, got %d", method, path, n)
+		}
+		if method == "" || !strings.HasPrefix(path, "/") {
+			return fmt.Errorf("WithRouteBodyLimit: want a method and an absolute path, got %q %q", method, path)
+		}
+		if c.RouteBodyLimits == nil {
+			c.RouteBodyLimits = map[string]int64{}
+		}
+		c.RouteBodyLimits[routeKey(method, path)] = n
+		return nil
+	}
+}
+
+// routeKey is the RouteBodyLimits key for a method and a path.
+func routeKey(method, path string) string { return strings.ToUpper(method) + " " + path }
 
 // WithClientIPHeader trusts a single-IP header that the reverse proxy in
 // front of this server overwrites on every request, such as "X-Real-IP"

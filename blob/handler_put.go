@@ -22,10 +22,14 @@ import (
 // upload path running at thirty-megabyte default limits wants to avoid,
 // and its spill location is not the blob root's filesystem, so the
 // two-step "spool then move" the hand-rolled path gets for free would
-// become a cross-filesystem copy. When the application's middleware has
-// already parsed the body — the framework's CSRF check does whenever the
-// token rides in a form field — the handler works from the parsed parts
-// instead, with the ordering caveat documented at that branch.
+// become a cross-filesystem copy. The framework's CSRF check leaves the
+// body to this handler: it reads only the leading token field and replays
+// those bytes. When other middleware has already parsed the body, the
+// handler works from the parsed parts instead, with the ordering caveat
+// documented at that branch.
+//
+// The application's default body limit is small; raise it for the upload
+// route alone with webapp.WithRouteBodyLimit.
 //
 // The request contract, which is the same one S3 POST forms impose:
 //
@@ -127,15 +131,13 @@ func (s *Service) PutHandler() http.Handler {
 		}
 
 		if r.MultipartForm != nil {
-			// Someone else's middleware — the framework's CSRF check, for
-			// one, whenever the token rides in a form field — has already
-			// parsed the body: r.Body is spent and the parts live in
-			// MultipartForm, spooled to memory and tempfile. The upload
-			// still runs its full policy from there, but the buffering
-			// streaming would have avoided already happened somewhere
-			// else's tempfile; a client that wants the streaming path
-			// sends the CSRF token in the X-CSRF-Token header, which
-			// leaves the body untouched.
+			// Someone else's middleware has already parsed the body:
+			// r.Body is spent and the parts live in MultipartForm,
+			// spooled to memory and tempfile. The upload still runs its
+			// full policy from there, but the buffering streaming would
+			// have avoided already happened in somebody else's tempfile.
+			// (The framework's CSRF check does not do this; it reads the
+			// leading token field and replays it.)
 			//
 			// The parse lost the wire order, so every text field is
 			// visible to every file part here, and iteration is sorted by
