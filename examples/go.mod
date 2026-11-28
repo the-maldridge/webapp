@@ -10,8 +10,8 @@ module github.com/the-maldridge/webapp/examples
 go 1.26.0
 
 require (
-	github.com/the-maldridge/webapp v0.0.2
-	github.com/the-maldridge/webapp-bulma v0.0.1
+	github.com/the-maldridge/webapp v0.0.3
+	github.com/the-maldridge/webapp-bulma v0.0.4
 	gorm.io/gorm v1.31.2
 )
 
@@ -33,9 +33,3 @@ require (
 	gorm.io/driver/postgres v1.6.3 // indirect
 	gorm.io/driver/sqlite v1.6.0 // indirect
 )
-
-// Development resolves the framework from this checkout: the blob packages are
-// not in the published v0.0.2, and the example demonstrates them. Drop this
-// directive when re-pinning to a release, the same way blob/s3's replace is
-// dropped at its release.
-replace github.com/the-maldridge/webapp => ..
