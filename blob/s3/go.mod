@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/minio/minio-go/v7 v7.4.1
-	github.com/the-maldridge/webapp v0.0.0
+	github.com/the-maldridge/webapp v0.0.3
 )
 
 require (
@@ -27,8 +27,3 @@ require (
 	golang.org/x/text v0.43.0 // indirect
 	gopkg.in/ini.v1 v1.67.3 // indirect
 )
-
-// Development resolves the framework from this checkout. The directive is
-// dropped before tagging this module so it pins the published framework the
-// way its own consumers do, exactly like the example module's replace.
-replace github.com/the-maldridge/webapp => ../..
