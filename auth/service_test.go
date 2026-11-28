@@ -920,3 +920,92 @@ func trunc(s string, n int) string {
 	}
 	return s[:n] + "..."
 }
+
+func TestTokenStopsWhenAccountDisabled(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	mustCreateAccount(t, svc, "ada", testPassword)
+	created, err := svc.NewToken(ctx, "ada", "ci", 0)
+	if err != nil {
+		t.Fatalf("NewToken: %v", err)
+	}
+
+	if err := svc.SetDisabled(ctx, "ada", true); err != nil {
+		t.Fatalf("SetDisabled: %v", err)
+	}
+	if _, err := svc.AuthenticateToken(ctx, created.Token); !errors.Is(err, ErrTokenInvalid) {
+		t.Fatalf("token of a disabled account err = %v, want ErrTokenInvalid", err)
+	}
+
+	// Enabling the account again revives its tokens: disabling is a switch,
+	// revocation is RevokeToken.
+	if err := svc.SetDisabled(ctx, "ada", false); err != nil {
+		t.Fatalf("SetDisabled: %v", err)
+	}
+	if _, err := svc.AuthenticateToken(ctx, created.Token); err != nil {
+		t.Fatalf("token after re-enabling: %v", err)
+	}
+}
+
+// TestTokenWithoutAccount: an identity that only ever has tokens (a device,
+// say) has no account to be disabled, and its tokens work.
+func TestTokenWithoutAccount(t *testing.T) {
+	svc := newTestService(t)
+	created, err := svc.NewToken(context.Background(), "display-lobby", "player", 0)
+	if err != nil {
+		t.Fatalf("NewToken: %v", err)
+	}
+	user, err := svc.AuthenticateToken(context.Background(), created.Token)
+	if err != nil || user.Identity != "display-lobby" {
+		t.Fatalf("AuthenticateToken = %+v, %v", user, err)
+	}
+}
+
+func TestTokenRecordsLastUse(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+
+	created, err := svc.NewToken(ctx, "ada", "ci", 0)
+	if err != nil {
+		t.Fatalf("NewToken: %v", err)
+	}
+	lastUsed := func() *time.Time {
+		t.Helper()
+		list, err := svc.ListTokens(ctx, "ada")
+		if err != nil || len(list) != 1 {
+			t.Fatalf("ListTokens = %+v, %v", list, err)
+		}
+		return list[0].LastUsedAt
+	}
+	use := func() {
+		t.Helper()
+		if _, err := svc.AuthenticateToken(ctx, created.Token); err != nil {
+			t.Fatalf("AuthenticateToken: %v", err)
+		}
+	}
+	if got := lastUsed(); got != nil {
+		t.Fatalf("a new token's LastUsedAt = %v, want nil", got)
+	}
+
+	use()
+	if got := lastUsed(); got == nil || !got.Equal(now) {
+		t.Fatalf("after first use LastUsedAt = %v, want %v", got, now)
+	}
+
+	// Within the interval, uses do not write.
+	first := now
+	now = now.Add(lastWriteInterval - time.Second)
+	use()
+	if got := lastUsed(); got == nil || !got.Equal(first) {
+		t.Errorf("within the interval LastUsedAt = %v, want still %v", got, first)
+	}
+
+	// After it, the next use does.
+	now = first.Add(lastWriteInterval + time.Second)
+	use()
+	if got := lastUsed(); got == nil || !got.Equal(now) {
+		t.Errorf("after the interval LastUsedAt = %v, want %v", got, now)
+	}
+}

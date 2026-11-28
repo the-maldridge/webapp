@@ -251,6 +251,17 @@ func (s *store) createProfile(ctx context.Context, p *Profile) error {
 	return db.G[Profile](s.d).Create(ctx, p)
 }
 
+// touchToken records that a token was used at now, unless a write within the
+// last interval already did. The condition is in the UPDATE, so concurrent
+// requests with one token make one write between them.
+func (s *store) touchToken(ctx context.Context, id uint, now time.Time, interval time.Duration) error {
+	now = now.UTC()
+	_, err := db.G[APIToken](s.d).
+		Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", id, now.Add(-interval)).
+		Update(ctx, "last_used_at", now)
+	return err
+}
+
 // touchProfile records that an identity was seen now.
 func (s *store) touchProfile(ctx context.Context, id uint) error {
 	now := time.Now().UTC()

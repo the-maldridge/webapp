@@ -316,7 +316,11 @@ func New(d *db.DB, opts ...Option) (*Service, error) {
 	// an emergency account matters.
 	// The closure rather than s.now itself so that a test replacing the
 	// Service's clock moves token expiry along with everything else.
-	local := &dbMechanism{store: s.store, clock: func() time.Time { return s.now() }}
+	local := &dbMechanism{
+		store:  s.store,
+		clock:  func() time.Time { return s.now() },
+		logger: func() *slog.Logger { return s.logger },
+	}
 	s.mechanisms = []Mechanism{local}
 	s.tokenMechanisms = []TokenMechanism{local}
 
@@ -504,9 +508,10 @@ func (s *Service) SetPassword(ctx context.Context, identity, password string) er
 }
 
 // SetDisabled turns an account on or off. Disabled accounts cannot
-// authenticate; sessions already issued to them remain valid until they
-// expire, which is the cost of stateless sessions and is documented in the
-// package comment rather than hidden.
+// authenticate, by password or by any of their API tokens; sessions already
+// issued to them remain valid until they expire, which is the cost of
+// stateless sessions and is documented in the package comment rather than
+// hidden.
 func (s *Service) SetDisabled(ctx context.Context, identity string, disabled bool) error {
 	return s.store.setDisabled(ctx, normalizeIdentity(identity), disabled)
 }
@@ -764,6 +769,10 @@ type dbMechanism struct {
 	// clock is the Service's clock, shared so that moving time in a test
 	// moves token expiry along with everything else.
 	clock func() time.Time
+
+	// logger is the Service's, read per call because WithLogger runs after
+	// the mechanism is built.
+	logger func() *slog.Logger
 }
 
 // Name identifies the mechanism as the local database.
@@ -851,6 +860,13 @@ var defaultBurnHash = func() []byte {
 // groups. AuthedBy is left unset: the Service stamps it, so that the value
 // reports which mechanism in the chain was consulted rather than whatever the
 // backend happened to guess.
+//
+// A token whose identity has an account that is disabled is refused, as a
+// password would be: disabling an account stops everything issued to it. An
+// identity with no account at all (a token-only principal, such as a device)
+// is unaffected. A token that is accepted has LastUsedAt recorded, at most
+// once per lastWriteInterval; a failure to record it is logged and does not
+// fail the request.
 func (m *dbMechanism) AuthToken(ctx context.Context, token string) (authware.User, error) {
 	record, err := m.store.tokenByDigest(ctx, digestToken(token))
 	if err != nil {
@@ -859,13 +875,25 @@ func (m *dbMechanism) AuthToken(ctx context.Context, token string) (authware.Use
 	if record.Disabled {
 		return authware.User{}, ErrTokenInvalid
 	}
-	if record.ExpiresAt != nil && m.clock().After(*record.ExpiresAt) {
+	now := m.clock()
+	if record.ExpiresAt != nil && now.After(*record.ExpiresAt) {
 		return authware.User{}, ErrTokenInvalid
+	}
+	switch acct, err := m.store.account(ctx, record.Identity); {
+	case err == nil && acct.Disabled:
+		return authware.User{}, ErrAccountDisabled
+	case err != nil && !errors.Is(err, ErrUnknownAccount):
+		return authware.User{}, err
 	}
 
 	groups, err := m.store.groups(ctx, record.Identity)
 	if err != nil {
 		return authware.User{}, err
+	}
+	if record.LastUsedAt == nil || now.Sub(*record.LastUsedAt) >= lastWriteInterval {
+		if err := m.store.touchToken(ctx, record.ID, now, lastWriteInterval); err != nil {
+			m.logger().DebugContext(ctx, "auth: token touch failed", "token", record.ID, "error", err)
+		}
 	}
 	return authware.User{Identity: record.Identity, Groups: groups}, nil
 }
