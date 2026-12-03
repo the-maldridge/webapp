@@ -11,6 +11,53 @@ the old and new signatures.
 
 ## Unreleased
 
+### Changed
+
+- **Breaking (behavior):** the framework no longer decides how strong a
+  password has to be. `auth.New` used to refuse any password shorter than 12
+  bytes whenever it stored one, at `CreateAccount` and `SetPassword`. It now
+  refuses only an empty password and one past the 72 bytes bcrypt reads, and an
+  application states anything stricter with `auth.WithPasswordPolicy`. Nothing
+  in a caller's code changes, which is exactly the hazard: an application that
+  wanted the minimum has to ask for it now.
+
+  | Before | Now |
+  | --- | --- |
+  | Every `auth.New` enforced a 12 byte minimum | Only `auth.WithPasswordPolicy(auth.RecommendedPasswordPolicy())` does |
+
+  Passwords already stored are unaffected and verification is unchanged, so
+  adopting a policy cannot lock out an account whose password predates it.
+
+- Password length is counted and reported in bytes. The old message said
+  "characters" while comparing bytes, so a twelve-character password written in
+  a multi-byte alphabet was refused with a reason that did not explain itself.
+
+- A production service that stores passwords in its own database and configured
+  no policy logs one warning at startup, naming the option that would set one.
+  It is suppressed when `WithOnlyMechanisms` dropped the database from the
+  password chain, since a deployment verifying passwords in a directory has no
+  local policy to configure and a warning it cannot act on is noise.
+
+### Added
+
+- `auth.WithPasswordPolicy(auth.PasswordPolicy{...})` states what a password
+  must satisfy before this application stores it. `MinLength` and `MaxLength`
+  are in bytes; a `MaxLength` above bcrypt's 72 byte input limit is refused at
+  construction, because it is a policy that would silently do nothing past that
+  point.
+- `auth.PasswordPolicy.Rules`, a slice of `auth.PasswordRule`, for requirements
+  the framework has no opinion about and so would not have chosen: that a
+  password not contain the username, that it not appear on a list this
+  deployment checks. Rules run on credential creation and never on
+  verification.
+- `auth.RecommendedPasswordPolicy()`: the 12 byte minimum webapp enforced
+  before the requirement became the application's to make.
+- `auth.ErrWeakPassword`, which every password refusal matches, and
+  `*auth.PasswordRejection`, which carries the requirement so a signup form can
+  render it instead of parsing an error message.
+- `Service.PasswordPolicy()` reports the configured policy, for a signup form
+  that has to state the requirement before anyone is turned away by it.
+
 ## v0.0.3 - 2026-11-28
 
 ### Changed

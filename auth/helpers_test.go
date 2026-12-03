@@ -69,7 +69,8 @@ func newTestServiceOn(t *testing.T, handle *db.DB, opts ...Option) *Service {
 // session sealed in one statement opens in the next.
 const testSessionKey = "0000111122223333444455556666777788889999aaaabbbbccccddddeeeeffff"
 
-// testPassword satisfies minPasswordLength.
+// testPassword is long enough to satisfy the strictest policy any test here
+// configures, so the fixture is never what a failure is about.
 const testPassword = "correct horse battery staple"
 
 // stubEnv reads nothing, so a test running where AUTHWARE_SESSION_KEY happens

@@ -296,7 +296,32 @@ func (s *Service) applySettings() error {
 	if s.deny == nil {
 		s.deny = defaultDenialHandler
 	}
+
+	// Requirements are the application's to state, so an unstated policy is a
+	// configuration and not an error. In production it is still worth one line,
+	// because from the outside there is no way to tell "the operator decided
+	// there is no minimum" apart from "nobody thought about it", and the
+	// difference surfaces as a stored password nobody would have chosen.
+	if s.passwordPolicy == nil && s.production && s.usesDatabasePasswords() {
+		s.logger.Warn("auth: no password policy configured, so any non-empty password will be accepted",
+			"hint", "auth.WithPasswordPolicy(auth.RecommendedPasswordPolicy()) restores a 12 byte minimum")
+	}
 	return nil
+}
+
+// usesDatabasePasswords reports whether the database mechanism is still in the
+// password chain, which is the only case in which a password policy has
+// anything to apply to. A deployment that ran WithOnlyMechanisms verifies
+// passwords in a directory this package cannot set a rule for, and warning it
+// about an unconfigured local policy would train whoever reads the log to
+// ignore the one warning that matters.
+func (s *Service) usesDatabasePasswords() bool {
+	for _, m := range s.mechanisms {
+		if _, ok := m.(*dbMechanism); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // SessionKeyConfigured reports whether the session key came from the

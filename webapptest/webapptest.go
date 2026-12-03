@@ -227,6 +227,11 @@ func (a *App) InstallAuth(opts ...auth.Option) *auth.Service {
 // A failing password hash makes the test stop here rather than produce an
 // account that cannot authenticate, because the resulting confusion, "my
 // credentials are correct and I am still refused", costs more than this check.
+//
+// The service this harness installs configures no password policy, so a fixture
+// password can be as short as the test needs. A test that is about the policy
+// passes auth.WithPasswordPolicy to InstallAuth, whose options are applied last
+// and therefore win.
 func (a *App) Account(identity, password string, groups ...string) *auth.Account {
 	a.T.Helper()
 	a.mustAuth()

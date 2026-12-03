@@ -28,19 +28,6 @@ import (
 // successful login.
 const bcryptCost = 12
 
-// minPasswordLength is enforced on creation. It is not a strength
-// requirement and no composition rules are enforced — length is what does
-// the work, and requiring symbols pushes people toward writing the password
-// on a sticky note.
-const minPasswordLength = 12
-
-// maxPasswordLength bounds bcrypt's input. bcrypt silently truncates at 72
-// bytes, so without a limit a 100-character passphrase would be verified
-// against its first 72 bytes, and a user would be silently protected by less
-// than they thought. Passing the raw bytes to bcrypt also errors on some
-// inputs, so the check happens first and is explicit.
-const maxPasswordLength = 72
-
 // tokenPrefixLen is how much of a token is kept for display.
 const tokenPrefixLen = 12
 
@@ -104,6 +91,12 @@ type Service struct {
 
 	// policy is the cookie attribute set in effect.
 	policy CookiePolicy
+
+	// passwordPolicy is what a password must satisfy before it is stored.
+	// Nil, the default, means the application asked for nothing: strength
+	// requirements are the deployment's decision, so the absence of a policy
+	// is a configured state and not a missing one.
+	passwordPolicy *PasswordPolicy
 
 	// production turns a missing session key from a generated one into a
 	// startup failure.
@@ -490,7 +483,10 @@ func (s *Service) CreateAccount(ctx context.Context, identity, password string) 
 	if err := validIdentity(identity); err != nil {
 		return nil, err
 	}
-	hash, err := hashPassword(password)
+	if err := s.checkPassword(ctx, identity, password); err != nil {
+		return nil, err
+	}
+	hash, err := bcryptHash(password)
 	if err != nil {
 		return nil, err
 	}
@@ -502,10 +498,19 @@ func (s *Service) CreateAccount(ctx context.Context, identity, password string) 
 	return acct, nil
 }
 
-// SetPassword replaces an account's password.
+// SetPassword replaces an account's password, subject to whatever policy the
+// application configured with WithPasswordPolicy.
+//
+// The requirement is applied on the way in. An account whose stored password
+// predates a stricter policy keeps authenticating until whoever owns it
+// supplies a new password, which is the difference between adopting a policy
+// and locking people out with one.
 func (s *Service) SetPassword(ctx context.Context, identity, password string) error {
 	identity = normalizeIdentity(identity)
-	hash, err := hashPassword(password)
+	if err := s.checkPassword(ctx, identity, password); err != nil {
+		return err
+	}
+	hash, err := bcryptHash(password)
 	if err != nil {
 		return err
 	}
@@ -672,13 +677,20 @@ func (s *Service) touchProfile(ctx context.Context, p *Profile) {
 	}
 }
 
-// hashPassword returns a bcrypt sum for a plaintext password.
-func hashPassword(password string) (string, error) {
-	if len(password) < minPasswordLength {
-		return "", fmt.Errorf("auth: password must be at least %d characters", minPasswordLength)
-	}
-	if len(password) > maxPasswordLength {
-		return "", fmt.Errorf("auth: password must be at most %d characters; bcrypt ignores anything past 72 bytes", maxPasswordLength)
+// bcryptHash returns a bcrypt sum for a plaintext password.
+//
+// It enforces nothing about the password's strength. Acceptance rules live in
+// PasswordPolicy and are applied by Service.checkPassword at the two moments a
+// password is being stored; keeping them out of here is what lets the upgrade
+// path re-hash a password the current policy would not have accepted. The
+// ceiling below is not a strength rule either: it is how much of an input
+// bcrypt reads, and hashing past it would store a credential protecting fewer
+// bytes than the person chose. See maxBcryptInput.
+func bcryptHash(password string) (string, error) {
+	if len(password) > maxBcryptInput {
+		return "", &PasswordRejection{Requirement: fmt.Sprintf(
+			"password must be at most %d bytes; bcrypt ignores anything past %d bytes",
+			maxBcryptInput, maxBcryptInput)}
 	}
 	sum, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
 	if err != nil {
@@ -822,7 +834,15 @@ func (m *dbMechanism) UserGroups(ctx context.Context, identity string) (map[stri
 
 // UpgradePassword re-hashes a stored password when its cost is below the
 // current one. It requires the plaintext, so it can only run during a
-// successful login — which is the only moment it ever can.
+// successful login, which is the only moment it ever can.
+//
+// It deliberately does not consult the Service's password policy, and it is
+// structurally unable to: the mechanism holds a store, a clock, and a logger,
+// not the policy. That is the property being protected. A password accepted
+// under an older, looser rule still has to be re-hashed at the current cost,
+// and running it through the policy first would fail the upgrade, leave the
+// account permanently at the weak cost, and report nothing but a warning line
+// on every login.
 func (m *dbMechanism) UpgradePassword(ctx context.Context, identity, password string) error {
 	acct, err := m.store.account(ctx, identity)
 	if err != nil {
@@ -831,7 +851,7 @@ func (m *dbMechanism) UpgradePassword(ctx context.Context, identity, password st
 	if !needsUpgrade(acct.PasswordHash) {
 		return nil
 	}
-	hash, err := hashPassword(password)
+	hash, err := bcryptHash(password)
 	if err != nil {
 		return err
 	}

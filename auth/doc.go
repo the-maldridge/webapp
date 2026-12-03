@@ -77,6 +77,35 @@
 // identity holds one by holding a group of that exact name. Satisfaction is
 // deliberately narrow, see Perm.
 //
+// # Password policy
+//
+// What a password has to satisfy before this application will store it is the
+// application's decision, made with WithPasswordPolicy. With no policy the
+// framework requires nothing beyond a non-empty password bcrypt can hash in
+// full, because how strong a password has to be depends on whose passwords
+// these are, and this package does not know. RecommendedPasswordPolicy is the
+// 12 byte minimum webapp used to enforce on everybody, for an application that
+// wants to keep it in one line.
+//
+// Two rules are not opinions and hold whatever the policy says. A password is
+// not the empty string: that is the absence of a credential rather than a weak
+// one, and Authenticate refuses it anyway. And a password is at most 72 bytes,
+// which is as much of an input as bcrypt reads; past that, the stored
+// credential protects less than the person typing believes it does.
+//
+// A policy is applied when a credential is created or replaced, and never when
+// one is verified. That is what lets an application adopt a stricter rule
+// without locking out everyone whose password predates it, and it is also why
+// the automatic hash upgrade on login ignores the policy: the plaintext being
+// re-hashed was accepted under an older, looser rule.
+//
+// Requirements are length bounds plus a slice of the application's own rules,
+// so the framework enforces no composition rule of its own and does not decide
+// which ones exist. Every refusal carries the requirement it hit, as a
+// PasswordRejection matching ErrWeakPassword, so a signup form can print it.
+// In production a service that stores passwords locally and configured no
+// policy says so once at startup.
+//
 // # What is not here
 //
 // There is no registration flow and no password reset email. Accounts are

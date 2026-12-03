@@ -72,32 +72,6 @@ func TestCreateAccountRejectsBadIdentities(t *testing.T) {
 	}
 }
 
-func TestPasswordLengthBoundaries(t *testing.T) {
-	svc := newTestService(t)
-
-	tooShort := strings.Repeat("a", minPasswordLength-1)
-	if _, err := svc.CreateAccount(context.Background(), "short", tooShort); err == nil {
-		t.Error("a password below the minimum must be refused")
-	}
-
-	exact := strings.Repeat("a", minPasswordLength)
-	if _, err := svc.CreateAccount(context.Background(), "exact", exact); err != nil {
-		t.Errorf("a password at exactly the minimum should be accepted: %v", err)
-	}
-
-	longest := strings.Repeat("a", maxPasswordLength)
-	if _, err := svc.CreateAccount(context.Background(), "long", longest); err != nil {
-		t.Errorf("a password at the bcrypt limit should be accepted: %v", err)
-	}
-
-	// bcrypt silently truncates at 72 bytes, so a longer passphrase would be
-	// verified against less than the user thinks they chose.
-	over := strings.Repeat("a", maxPasswordLength+1)
-	if _, err := svc.CreateAccount(context.Background(), "over", over); err == nil {
-		t.Error("a password past the bcrypt limit must be refused")
-	}
-}
-
 func TestAuthenticateIndistinguishableFailures(t *testing.T) {
 	svc := newTestService(t)
 	mustCreateAccount(t, svc, "ada", testPassword)

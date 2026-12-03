@@ -33,6 +33,8 @@ shutdown.
   differently.
 - Secure by default, and explicitly verifiable: the defaults for sessions, CSRF, password
   hashing, and error disclosure are correct without the application author knowing they matter.
+  How strong a password has to be is the deliberate exception: the hash is the framework's choice,
+  the requirement is the application's policy (§7.6).
 - Boot must be boring and fail fast: configuration errors, uncompilable templates, and
   migration failures surface at startup with useful messages, not as a 500 on the first click.
 
@@ -662,10 +664,17 @@ because every failure path returns that one value. `auth.SafeNext` resolves the 
 and refuses scheme-relative, backslash, encoded, and control-character variants. Logout is POST
 only.
 
-Password handling: bcrypt at cost 12, with input truncated to the 72 bytes bcrypt actually reads so
-that the visible password is the password. A login against an unknown account pays a real hash
-anyway, so a timing difference cannot enumerate who exists. Hashes recorded at an older cost are
-rewritten on successful login, which is the only moment the plaintext exists.
+Password handling: bcrypt at cost 12, refusing rather than truncating input past the 72 bytes bcrypt
+actually reads, so that the visible password is the password. What else a password must satisfy is the
+application's policy (`auth.WithPasswordPolicy`), not the framework's. With no policy the only
+requirements are non-empty and within bcrypt's input limit, both properties of credentials rather than
+opinions about strength, and `RecommendedPasswordPolicy` restores the 12 byte minimum webapp used to
+impose on everybody. A policy is checked when a credential is stored and never when one is verified, so
+adopting a stricter rule cannot lock out an account that predates it; the hash upgrade consequently runs
+without consulting it, because the plaintext it re-hashes was accepted under an older rule. A login
+against an unknown account pays a real hash anyway, so a timing difference cannot enumerate who exists.
+Hashes recorded at an older cost are rewritten on successful login, which is the only moment the
+plaintext exists.
 
 API tokens carry 256 bits of entropy and are stored as SHA-256 digests, not bcrypt hashes: bcrypt's
 cost is a defense against low-entropy input, and paying it on every token-authenticated request
@@ -1224,6 +1233,7 @@ a documented recommendation.
 | Session and CSRF signing keys the same bytes, so a signature obtainable for one purpose serves the other | CSRF key derived from the session key by HMAC with a domain-separating label, never the key itself |
 | Logout reachable by `GET`, triggerable by an `<img>` tag | logout and login handlers are POST-only, answering 405 with `Allow` |
 | Login failures that disclose whether an account exists, by message or by timing | one sentinel error on every failure path, identical response body, a real bcrypt round for unknown accounts |
+| A password requirement the framework picked, which an application can neither express nor relax | policy is opt-in (`auth.WithPasswordPolicy`), applied when a credential is stored and never when it is verified, so adopting one cannot lock out an existing account |
 | A session identity taken from a body or query field, so "whose row is this" is whoever posted said | identity and profile ID come from the request context; `RequireOwnership` reads only there |
 | Global filter registries mutated from constructors, racing at boot | framework-owned pure filters registered in `init()` |
 | Module factories swallowing errors into typed-nil interfaces | `Factory` must return an error; a nil or typed-nil value aborts startup (§9.4) |

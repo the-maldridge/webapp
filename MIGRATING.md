@@ -227,5 +227,33 @@ them need code on your side unless noted.
   someone from a group takes effect at their next login. `svc.HasPerm` is the
   store-backed check when that lag is wrong for a given route.
 
+### Password requirements are yours now
+
+The framework used to refuse any password shorter than 12 bytes. It no longer
+does. With no policy it requires only that a password not be empty and not
+exceed the 72 bytes bcrypt actually reads, both of which are properties of
+credentials rather than opinions about strength.
+
+```go
+svc, err := auth.New(a.DB,
+    auth.WithSessionKey(os.Getenv("AUTHWARE_SESSION_KEY")),
+    auth.WithPasswordPolicy(auth.RecommendedPasswordPolicy()), // the old 12 byte minimum
+)
+```
+
+`RecommendedPasswordPolicy` is exactly what used to be enforced, so for an
+application that wants the previous behavior the change is one line. Anything
+stricter or stranger is expressible too: `MaxLength`, and `Rules` for
+requirements the framework has no opinion about and would not have chosen, such
+as refusing a password that contains the username.
+
+Two things hold whichever way you configure it. A policy is applied when a
+credential is created or replaced and never when one is verified, so adopting a
+stricter rule cannot lock out an account whose password predates it. And a
+refusal is a `*auth.PasswordRejection` that matches `auth.ErrWeakPassword` and
+carries the requirement to render, so a signup form never has to parse an error
+string. A production service that stores passwords locally with no policy
+configured logs one warning at startup saying so.
+
 `CHANGELOG.md` lists the same items from the release-history point of view, and
 `go doc github.com/the-maldridge/webapp/auth` is the authoritative signature list.

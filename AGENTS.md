@@ -106,6 +106,16 @@ dead LDAP directory, logs a warning. See `expectedRejection` in `auth/service.go
 Sessions carry groups, so group changes take effect one session lifetime later.
 `Service.HasPerm` is the store-backed alternative when that lag is wrong.
 
+Password requirements are opt-in. `auth.New` without `WithPasswordPolicy`
+accepts any non-empty password bcrypt can hash in full, because strength is the
+deployment's opinion, not the framework's. The policy gates credential creation
+(`CreateAccount`, `SetPassword`) and never verification, so adopting a stricter
+rule cannot lock out an account that predates it; the login-time hash upgrade
+bypasses it for the same reason, which is why `bcryptHash` validates nothing.
+Non-empty and the 72-byte bcrypt input ceiling hold regardless of policy. In
+production a service with the database mechanism still in the password chain and
+no policy configured logs one warning at startup.
+
 `AUTHWARE_SESSION_KEY` is root authority. Production refuses to boot without it.
 The session cookie is named from the environment prefix (`session` with the default
 prefix), is `Secure` unless debug is on, and is `SameSite=Lax`. So are the other two

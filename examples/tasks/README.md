@@ -84,7 +84,7 @@ in DESIGN.md §11; these are the ones this example adds or cares about.
 | `TASKS_THEME` | theme the framework's own pages render with | `builtin` |
 | `TASKS_TEMPLATE_DEBUG` | directory of templates that win over the embedded ones | unset |
 | `TASKS_BOOTSTRAP_IDENTITY` | account to create and grant the task groups to | unset |
-| `TASKS_BOOTSTRAP_PASSWORD` | password for that account, required with the identity | unset |
+| `TASKS_BOOTSTRAP_PASSWORD` | password for that account, at least 12 bytes; required with the identity | unset |
 | `AUTHWARE_SESSION_KEY` | session signing key, 32+ bytes | required in production |
 | `AUTHWARE_SESSION_LIFETIME` | session lifetime | `1h` |
 

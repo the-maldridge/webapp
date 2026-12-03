@@ -161,7 +161,15 @@ func dbConfigured() bool {
 // every sign-in fails on a missing table, on a machine where everything looks
 // configured.
 func enableAuth(a *webapp.App) error {
-	svc, err := auth.New(a.DB, auth.WithLogger(slog.Default()))
+	svc, err := auth.New(a.DB,
+		auth.WithLogger(slog.Default()),
+		// The framework has no opinion about how strong a password has to be, so
+		// an application that wants one states it here. This is the 12 byte
+		// minimum webapp used to enforce on everybody, which suits a tool whose
+		// accounts are issued by hand, and an example that never named the option
+		// would be an example of an application accepting any password at all.
+		auth.WithPasswordPolicy(auth.RecommendedPasswordPolicy()),
+	)
 	if err != nil {
 		return fmt.Errorf("authentication: %w", err)
 	}

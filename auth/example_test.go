@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	"github.com/the-maldridge/authware"
@@ -206,6 +207,58 @@ func ExampleWithTokenMechanism() {
 		log.Fatal(err)
 	}
 	fmt.Println(user.Identity)
+}
+
+// ExampleWithPasswordPolicy states the requirements a password must satisfy
+// before this application stores it.
+func ExampleWithPasswordPolicy() {
+	d, err := db.New(db.WithDriver(db.DriverSQLite), db.WithPath("tasks.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer d.Close()
+
+	// Without the option the framework requires nothing beyond a non-empty
+	// password bcrypt can hash in full, because how strong a password has to be
+	// is a property of the people using the application, not of the framework.
+	// RecommendedPasswordPolicy is the 12 byte minimum webapp used to enforce on
+	// everybody, now a line the application writes for itself.
+	//
+	// Rules are for requirements the framework did not think of, and has no
+	// opinion about: it enforces no composition rule of its own, so this is
+	// where one goes.
+	notTheUsername := func(_ context.Context, identity, password string) error {
+		if strings.Contains(strings.ToLower(password), identity) {
+			return errors.New("password must not contain the username")
+		}
+		return nil
+	}
+
+	svc, err := auth.New(d,
+		auth.WithSessionKey("set-me-from-a-secret-manager"),
+		auth.WithPasswordPolicy(auth.PasswordPolicy{
+			MinLength: 12,
+			Rules:     []auth.PasswordRule{notTheUsername},
+		}),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = svc.CreateAccount(context.Background(), "alice", "alicealicealice")
+
+	// Every refusal, from a length bound or from an application's own rule, is
+	// the same type, so a signup form writes one case.
+	var rejection *auth.PasswordRejection
+	if errors.As(err, &rejection) {
+		fmt.Println(rejection.Requirement)
+	}
+
+	// The requirement is readable back for the form that asks for the password,
+	// so the page can say what is wanted before anyone is turned away.
+	if policy, configured := svc.PasswordPolicy(); configured {
+		fmt.Println(policy.MinLength, len(policy.Rules))
+	}
 }
 
 // ExampleService_LoginHandler serves the login form endpoint.
