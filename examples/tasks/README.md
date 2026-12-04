@@ -82,6 +82,7 @@ in DESIGN.md §11; these are the ones this example adds or cares about.
 | `TASKS_MODULES` | comma-separated modules to load | all linked |
 | `TASKS_SCOPE` | deployment role this process serves | all roles |
 | `TASKS_THEME` | theme the framework's own pages render with | `builtin` |
+| `TASKS_LOGIN_TITLE` | what the login page calls itself: `none`, `text <words>`, or a path inside `brand/` | `Sign in` |
 | `TASKS_TEMPLATE_DEBUG` | directory of templates that win over the embedded ones | unset |
 | `TASKS_BOOTSTRAP_IDENTITY` | account to create and grant the task groups to | unset |
 | `TASKS_BOOTSTRAP_PASSWORD` | password for that account, at least 12 bytes; required with the identity | unset |
@@ -116,6 +117,27 @@ modifiers. The framework publishes no CSS variables for an application to
 borrow, because a variable some theme defined is a value that disappears when
 the theme changes, and a stylesheet whose colours fall back to transparent looks
 perfectly correct in the one theme it was written against.
+
+### The login page heading
+
+`main.go` replaces the login page's `<h1>` with `brand/tasks-mark.svg` using
+`webapp.WithLoginTitle`, which is the only place the `brand/` directory is
+referenced. The graphic is served at `/-/brand/tasks-mark.svg` by the framework,
+which stats the file at startup and refuses to build the application if it is
+not there, so a renamed asset is a deploy that fails rather than a login page
+with a broken image.
+
+An operator can override that choice without rebuilding:
+
+```sh
+TASKS_LOGIN_TITLE=none go run ./tasks   # a clipped heading: still there, not shown
+TASKS_LOGIN_TITLE='text Tasks Portal' go run ./tasks
+TASKS_LOGIN_TITLE=brand/tasks-mark.svg go run ./tasks   # the same graphic again
+```
+
+The site name in `<title>`, in the navbar, and as the graphic's `alt` text comes
+from `WithSiteTitle` and is unaffected: the login page can wear a mark without
+the application losing the words it is named by.
 
 ### PostgreSQL
 

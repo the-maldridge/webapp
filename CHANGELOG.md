@@ -58,6 +58,71 @@ the old and new signatures.
 - `Service.PasswordPolicy()` reports the configured policy, for a signup form
   that has to state the requirement before anyone is turned away by it.
 
+- `WithLoginTitle(webapp.LoginTitle{...})` decides what the login page shows in
+  place of the words "Sign in", which a deployment could not change at all.
+  Three forms: `Text` for a word the application chose, `Mode`
+  `LoginTitleImage` with `FS` and `Path` for a graphic, and `Mode`
+  `LoginTitleNone` to print nothing above the form. The zero value is the words
+  the framework has always printed, so an application that never mentions this
+  sees no change.
+
+  A graphic is read from an `fs.FS` the application embeds, and only the one
+  named file is ever served: `fs.Stat` at startup, so a login page with a broken
+  image cannot be deployed, and `Content-Type` resolved from the extension
+  against a short allowlist (`png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`,
+  `svg`), with the sniffed type refusing a file whose contents disagree with the
+  name it was given. Over a megabyte is refused, since the login page is the one
+  page every visitor loads before they are anyone.
+
+  `Alt` defaults to the site title rather than to nothing. A graphic that is the
+  application's name has exactly one useful description, and a login page whose
+  heading has no name is worse for a screen reader than one with words in it.
+
+- `webapp.LoginBrandPrefix`, the reserved URL (`/-/brand`) a login graphic is
+  served from, so an application that wants to link it somewhere other than the
+  login page can name it. Only the exact path of the one configured file is
+  routable; nothing else below the prefix answers, including the prefix itself.
+
+- `<PREFIX>_LOGIN_TITLE` is the operator's half: `none`, or `text` optionally
+  followed by the words to show, or the name of a graphic the binary already
+  contains. Anything else is a startup error listing the three, because a
+  mistyped filename that quietly becomes a heading reading `logo.pmg` is a
+  defect nobody notices.
+
+### Changed
+
+- The builtin theme's login heading is now drawn from the `loginTitle`
+  framework variable instead of being hard-coded, and its stylesheet gained the
+  two rules that needs: `.login-brand`, which bounds a graphic by the card
+  rather than letting the artwork set the card's width, and `.visually-hidden`,
+  the clip pattern, used for the heading of a login page that was asked to show
+  no words. The heading is never removed from the document.
+
+  External themes are untouched and ignore `loginTitle` by design, which is what
+  keeps both published themes rendering exactly as they did: the framework
+  supplies data and a theme owns its markup. A theme adopts it with one
+  conditional in its `login.p2`:
+
+  ```django
+  {% if loginTitle.Kind == "image" %}
+  <h1><img src="{{ loginTitle.Src }}" alt="{{ loginTitle.Alt }}"></h1>
+  {% elif loginTitle.Kind == "none" %}
+  <h1 class="visually-hidden">Sign in</h1>
+  {% else %}
+  <h1>{{ loginTitle.Text|default:"Sign in" }}</h1>
+  {% endif %}
+  ```
+
+  `Kind` is a plain string rather than the framework's `LoginTitleMode`, because
+  pongo2 compares values with `==` on the underlying interface and a named
+  string type is never equal to a string literal in a template: `{% if
+  loginTitle.Kind == "image" %}` would take its else branch forever, quietly.
+
+  Construction logs one warning when an application configured a graphic or
+  asked for no heading and the active theme never reads the variable, since a
+  setting that visibly changed nothing, with nothing said about why, is the
+  failure mode this framework keeps refusing.
+
 ## v0.0.3 - 2026-11-28
 
 ### Changed

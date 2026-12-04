@@ -13,6 +13,12 @@ import (
 // before routing and before the rest of the stack, so that a load
 // balancer can still get an answer when the application's handlers are
 // wedged or the database is down and a route would block.
+//
+// The "/-" directory it lives in is the framework's own namespace, and every
+// endpoint the framework reserves for itself is below it (LoginBrandPrefix is
+// the other). "/static" belongs to modules and "/ui" or anything else belongs
+// to the application: a name the framework takes from either is a name an
+// application can no longer use.
 const HeartbeatPath = "/-/alive"
 
 // requestIDHeader is the response header carrying the correlation ID.

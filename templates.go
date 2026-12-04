@@ -191,7 +191,10 @@ func (a *App) installTemplates() error {
 	// Debug follows the overlay rather than Config.Debug. An application in
 	// debug mode that mounted only embedded roots gains nothing from parsing a
 	// file again that cannot have changed since it was compiled.
-	opts := []tmpl.Option{tmpl.WithGlobals("siteTitle", a.siteTitle())}
+	opts := []tmpl.Option{
+		tmpl.WithGlobals("siteTitle", a.siteTitle()),
+		tmpl.WithGlobals("loginTitle", a.loginTitle()),
+	}
 	if a.Config.TemplateDebugDir != "" {
 		opts = append(opts, tmpl.WithDebug(true))
 	}
@@ -212,6 +215,7 @@ func (a *App) installTemplates() error {
 	if err := a.verifyThemeAssets(); err != nil {
 		return err
 	}
+	a.warnLoginTitleIgnored()
 
 	a.Renderer = &templateRenderer{inner: render}
 	a.SetErrorPage(a.renderErrorPage)

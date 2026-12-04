@@ -204,6 +204,15 @@ func New(opts ...Option) (*App, error) {
 		return nil, err
 	}
 
+	// The login graphic is validated and routed before the rest of the static
+	// assets, because the check that a configured file exists is the cheapest
+	// possible way to refuse a deployment whose login page would show a broken
+	// image, and there is no reason to have mounted anything else first.
+	if err := a.installLoginTitle(); err != nil {
+		handle.Close()
+		return nil, err
+	}
+
 	// Static assets are mounted before templating is considered, because an
 	// API-only application with templating switched off still has a stylesheet
 	// to serve if anything links it.

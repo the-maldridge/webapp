@@ -11,6 +11,16 @@
   The failure message is one value for every reason the attempt failed, and it is
   the caller's job to pass that one value: the difference between "no such
   account" and "wrong password" is what an enumeration attack reads.
+
+  The heading names the application rather than the action. A page that asks for a
+  password without saying which system is asking is the shape of a phishing page,
+  so the framework hands the theme one variable, loginTitle, in one of three
+  forms: a word, a graphic, or none at all. Even the "none" form keeps an h1,
+  clipped rather than removed, because the document outline and the name a screen
+  reader announces for this page both come from it, and an application that finds
+  the words redundant has not asked for them to stop existing. The graphic's alt
+  text is never empty either: the framework falls back to the site title, so a
+  logo that fails to load still leaves the heading named.
 {% endcomment %}
 
 {% block title %}Sign in · {{ siteTitle|default:"Application" }}{% endblock %}
@@ -18,7 +28,13 @@
 
 {% block content %}
 <section class="login-card">
-  <h1 class="login-heading">Sign in</h1>
+  {% if loginTitle.Kind == "image" %}
+  <h1 class="login-heading"><img class="login-brand" src="{{ loginTitle.Src }}" alt="{{ loginTitle.Alt }}"{% if loginTitle.Width %} width="{{ loginTitle.Width }}" height="{{ loginTitle.Height }}"{% endif %}></h1>
+  {% elif loginTitle.Kind == "none" %}
+  <h1 class="login-heading visually-hidden">Sign in</h1>
+  {% else %}
+  <h1 class="login-heading">{{ loginTitle.Text|default:"Sign in" }}</h1>
+  {% endif %}
 
   {% if loginError %}
   <p class="login-error" role="alert">{{ loginError }}</p>

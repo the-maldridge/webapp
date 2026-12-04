@@ -49,6 +49,7 @@
 //	TASKS_COOKIE_SECURE Secure attribute on cookies       true unless TASKS_DEBUG
 //	TASKS_MODULES       comma-separated module whitelist  all
 //	TASKS_THEME         theme the framework renders with  builtin
+//	TASKS_LOGIN_TITLE   what the login page calls itself   "Sign in"
 //
 // A theme is selected by name, and the name has to match a theme that
 // is registered: builtin, or one whose package the application imported.
@@ -60,7 +61,11 @@
 // Values are parsed strictly: TASKS_DEBUG=ture is a startup error rather
 // than a silently false flag, because a debug flag that quietly turns
 // itself off in production is indistinguishable from one that was never
-// set.
+// set. TASKS_LOGIN_TITLE is strict in the same way and is also the one
+// variable that overrides an option rather than filling a gap: it says what
+// a page tells the person reading it, and an operator cannot rebuild a
+// binary. Its accepted values are none, text with optional words after it,
+// or the name of a graphic the binary already contains.
 //
 // # Construction
 //
@@ -137,6 +142,16 @@
 // front of it, so an application's templates, which extend @core/base.p2 to
 // reach the framework's layout, change appearance without any of them being
 // edited.
+//
+// The framework hands its pages data and a theme decides what it looks like.
+// One of those values, loginTitle, is the login page's heading: Kind is
+// "text", "image", or "none", Text is the word, Src is the URL of a graphic
+// the framework serves itself, and Alt, Width, and Height describe it. A
+// theme that never mentions loginTitle keeps rendering the heading it always
+// rendered, so the feature is additive: adopting it is one conditional in the
+// theme's login.p2. Construction warns once when an application configured a
+// heading and the active theme ignores it, because a setting that silently
+// changed nothing is the failure nobody finds until a screenshot.
 //
 // A theme may live anywhere. It is a ThemeInfo value registered from a
 // package's init, and the application pulls it in with a blank import:

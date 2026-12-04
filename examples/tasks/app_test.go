@@ -36,7 +36,11 @@ func app(t *testing.T) *webapptest.App {
 	// come from pointing it at a temporary directory.
 	t.Setenv(EnvBlobDir, t.TempDir())
 
-	a := webapptest.NewApp(t)
+	// The login heading is the application's own configuration, and it belongs in
+	// the test application for the same reason the module does: an embedded graphic
+	// is only known to work once something reads the embed, routes the file, and
+	// renders the page that asks for it.
+	a := webapptest.NewApp(t, loginTitleOption)
 	a.InstallAuth()
 	routes(a.App)
 	return a
@@ -133,6 +137,46 @@ func TestFrontDoorAndRootRedirect(t *testing.T) {
 	}
 	if got := resp.Header.Get("Location"); got != "/ui/task/" {
 		t.Errorf("Location = %q, want /ui/task/", got)
+	}
+}
+
+// The example's login page carries its mark, which is the integration its unit
+// tests cannot make: the graphic the application embedded is the one the page asks
+// for, the URL printed in the page is one this process answers, and a vector file
+// served from the application's own origin arrives with the headers that keep it
+// from becoming a document.
+func TestLoginPageCarriesTheApplicationsMark(t *testing.T) {
+	a := app(t)
+
+	body := webapptest.Body(t, a.Get("/login"))
+	if !strings.Contains(body, `src="/-/brand/tasks-mark.svg`) {
+		t.Errorf("the login page does not ask for the example's mark:\n%s", body)
+	}
+	// The example's test application sets no site title, so this is the fallback
+	// doing its work: a graphic whose alternative text nobody wrote is described by
+	// the application's name, which is the only thing such a picture means.
+	if !strings.Contains(body, `alt="WEBAPPTEST"`) {
+		t.Errorf("the mark has no name, because nothing supplied one and the site title did not fill in:\n%s", body)
+	}
+
+	resp := a.Get("/-/brand/tasks-mark.svg")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET the mark = %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Content-Type"); got != "image/svg+xml" {
+		t.Errorf("Content-Type = %q", got)
+	}
+	if got := resp.Header.Get("Content-Disposition"); got != "attachment" {
+		t.Errorf("Content-Disposition = %q, so opening the URL directly would render it", got)
+	}
+	if got := resp.Header.Get("Content-Security-Policy"); got != "default-src 'none'" {
+		t.Errorf("Content-Security-Policy = %q", got)
+	}
+
+	// The embedded tree is the application's own; only the file that was named is
+	// public.
+	if resp := a.Get("/-/brand/"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("GET the brand tree = %d, want 404", resp.StatusCode)
 	}
 }
 

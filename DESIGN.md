@@ -325,6 +325,32 @@ become an oracle for which half of a credential is valid. And `errorDetail` is p
 detail in a wrapper element only when it is non-empty is correct in both modes, and a theme that
 assumes it is there will show an empty box in production.
 
+`loginTitle` is the one variable handed over as data instead of as markup, and that is the login
+heading's whole design. The framework knows which of three things the application asked for — a word,
+a graphic it serves itself at a reserved URL, or nothing above the form — and cannot know what the
+word should be wrapped in, so it supplies `Kind`, `Text`, `Src`, `Alt`, `Width`, and `Height` and the
+theme draws them. The consequence is that a theme written before the setting existed is untouched by
+it: it prints the words it always printed, and adopts the variable when it wants to, which is why the
+variable is not in the enforced surface above and no existing theme's render changed. What the
+framework does insist on is the shape of the data: the words form always has a word, and the graphic
+form always has an alternative text, because the heading on the page that demands a password is what
+tells a person which system is demanding it, and a page that asks without naming itself is the shape
+of a phishing page. Even the "none" form leaves an `h1` in the document, clipped rather than removed:
+hiding the words was never a request to make the page have no name.
+
+`loginTitle` is the one variable handed over as data instead of as markup, and that is the login
+heading's whole design. The framework knows which of three things the application asked for — a word,
+a graphic it serves itself at a reserved URL, or nothing above the form — and cannot know what the
+word should be wrapped in, so it supplies `Kind`, `Text`, `Src`, `Alt`, `Width`, and `Height` and the
+theme draws them. The consequence is that a theme written before the setting existed is untouched by
+it: it prints the words it always printed, and adopts the variable when it wants to, which is why the
+variable is not in the enforced surface above and no existing theme's render changed. What the
+framework does insist on is the shape of the data: the words form always has a word, and the graphic
+form always has an alternative text, because the heading on the page that demands a password is what
+tells a person which system is demanding it, and a page that asks without naming itself is the shape
+of a phishing page. Even the "none" form leaves an `h1` in the document, clipped rather than removed:
+hiding the words was never a request to make the page have no name.
+
 The block column is enforced at startup, and unlike the variable column it can be, which is why it
 is worth the paragraph. Pongo2 resolves a `{% block %}` a child fills against the parent it
 extends, and when the parent never declared that block, the render succeeds and the filled block is
@@ -1185,6 +1211,7 @@ TASKS_COOKIE_SECURE   Secure cookie attribute         true unless TASKS_DEBUG
 TASKS_SCOPE           deployment role this process serves  unset (all roles)
 TASKS_MODULES         enabled optional modules        all
 TASKS_THEME           templates the framework renders builtin
+TASKS_LOGIN_TITLE     what the login page calls itself     "Sign in"
 AUTHWARE_SESSION_KEY  session signing key             required in production
 AUTHWARE_SESSION_LIFETIME session lifetime            1h
 ```
@@ -1212,6 +1239,16 @@ being mentioned.
 
 `Debug` and `Production` set together are a boot error rather than a precedence rule. A process
 started with contradictory intent should not guess.
+
+`_LOGIN_TITLE` is the one variable that overrides an option rather than filling a gap, which breaks
+the precedence rule stated above on purpose. Every other value describes where a process runs, and a
+deployment variable contradicting a compiled-in choice there is a misconfiguration; this one describes
+what a page says, and an operator taking a customer's logo off a login page cannot edit the binary. If
+the only escape hatch were a rebuild they would edit a template instead, which is the outcome the
+setting exists to prevent. Its value is also read strictly: `none`, or `text` optionally followed by
+the words to show, or the name of a graphic the binary already contains, and anything else is a boot
+error listing those three. A filename that was mistyped must not become a heading that reads like a
+mistyped filename.
 
 ## 12. Failure modes this design closes
 

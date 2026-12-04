@@ -23,6 +23,7 @@ const (
 	suffixModules      = "_MODULES"
 	suffixScope        = "_SCOPE"
 	suffixTheme        = "_THEME"
+	suffixLoginTitle   = "_LOGIN_TITLE"
 	suffixReadTimeout  = "_READ_TIMEOUT"
 	suffixWriteTimeout = "_WRITE_TIMEOUT"
 	suffixIdleTimeout  = "_IDLE_TIMEOUT"
@@ -191,6 +192,11 @@ type Config struct {
 	// rarely the one to show a customer.
 	SiteTitle string
 
+	// LoginTitle decides what the login page shows in place of the words
+	// "Sign in". Its zero value is the heading the framework has always
+	// printed, so an application that never mentions it sees no change.
+	LoginTitle LoginTitle
+
 	// TemplateDebugDir is a directory of templates mounted ahead of every
 	// embedded root, compiled per request. Empty disables it.
 	TemplateDebugDir string
@@ -314,6 +320,19 @@ func (c *Config) applyEnv() error {
 	// other value that could name something unregistered is checked too.
 	if v, ok := c.lookup(suffixTheme); ok && c.Theme == "" {
 		c.Theme = strings.TrimSpace(v)
+	}
+	// The login heading is the one value the environment overrides rather than
+	// fills, and the reason is that the developer's choice is compiled in. An
+	// operator removing a customer's logo from a login page has no way to edit
+	// the binary, and if the only escape hatch were a rebuild they would edit a
+	// template instead, which is the outcome this setting exists to prevent.
+	if v, ok := c.lookup(suffixLoginTitle); ok && strings.TrimSpace(v) != "" {
+		title, err := c.loginTitleFromEnv(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s%s: %w", c.EnvPrefix, suffixLoginTitle, err))
+		} else {
+			c.LoginTitle = title
+		}
 	}
 	if v, ok := c.lookup(suffixClientIPHeader); ok && c.ClientIPHeader == "" {
 		c.ClientIPHeader = strings.TrimSpace(v)
@@ -439,6 +458,9 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	if err := c.LoginTitle.validate(); err != nil {
+		errs = append(errs, fmt.Errorf("login title: %w", err))
+	}
 	if err := c.Timeouts.validate(); err != nil {
 		errs = append(errs, err)
 	}

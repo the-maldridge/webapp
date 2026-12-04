@@ -180,6 +180,29 @@ select {
 
 .login-heading { margin-top: 0; }
 
+/* A login graphic is the application's own artwork at whatever size it ships,
+   so it is bounded by the card rather than allowed to set the card's width. */
+.login-brand {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Present to assistive technology, absent visually. A heading that is hidden by
+   display:none would also be hidden from a screen reader, which is the opposite
+   of what "hide the words" means. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .login-error {
   padding: 0.5rem;
   color: var(--wa-danger);

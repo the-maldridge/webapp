@@ -7,6 +7,7 @@ package webapp_test
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"fmt"
 	"log"
@@ -364,6 +365,61 @@ func ExampleWithRouteBodyLimit() {
 		log.Fatal(err)
 	}
 	defer a.Close()
+}
+
+// loginBrandFS stands in for an application's own artwork directory, which an
+// application brings with an embed of it. The framework reads the one file named by
+// Path and serves nothing else from the tree, so the directory can hold whatever
+// else the application wants to carry alongside the graphic.
+var loginBrandFS embed.FS
+
+// ExampleWithLoginTitle shows the three forms of the login page's heading. Each is
+// also an environment setting: WEBAPP_LOGIN_TITLE=none, =text Some Words, or the
+// name of a graphic the binary already contains, which is how an operator changes a
+// login page in a way a compiled-in choice cannot argue with.
+func ExampleWithLoginTitle() {
+	// Words, which is what every application that says nothing about this shows.
+	a, err := webapp.New(
+		webapp.WithEnvPrefix("WIDGETS"),
+		webapp.WithLoginTitle(webapp.LoginTitle{Text: "Widget Co Portal"}),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer a.Close()
+
+	// A graphic. The framework serves it at /-/brand/widget.png, refuses to start
+	// if the name is not in the filesystem, and falls back to the site title for
+	// the alternative text when none is given. Width and Height are the intrinsic
+	// dimensions, so the browser reserves the space before the file arrives; they
+	// are given as a pair or not at all.
+	b, err := webapp.New(
+		webapp.WithEnvPrefix("WIDGETS"),
+		webapp.WithSiteTitle("Widget Co"),
+		webapp.WithLoginTitle(webapp.LoginTitle{
+			Mode:   webapp.LoginTitleImage,
+			FS:     loginBrandFS,
+			Path:   "brand/widget.png",
+			Width:  120,
+			Height: 40,
+		}),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer b.Close()
+
+	// Nothing above the form, for a deployment where the name is already in the
+	// site header. The heading stays in the document, hidden from sight and not
+	// from a screen reader.
+	c, err := webapp.New(
+		webapp.WithEnvPrefix("WIDGETS"),
+		webapp.WithLoginTitle(webapp.LoginTitle{Mode: webapp.LoginTitleNone}),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer c.Close()
 }
 
 // queueWorker is a module value with a goroutine of its own, which makes it a

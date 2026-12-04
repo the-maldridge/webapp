@@ -42,6 +42,14 @@ framework's checkout except through a sibling clone.
    the flash on the next render whether or not the page prints it, so a theme without
    this silently loses every message an application sets with `App.Flash`.
    `theme/builtin/p2/base.p2` has the minimal form.
+8. Draw the login heading from `loginTitle` rather than hard-coding "Sign in". It
+   arrives as plain data with `Kind` (`text`, `image`, or `none`), `Text`, `Src`,
+   `Alt`, `Width`, and `Height`; `theme/builtin/p2/login.p2` has the three-branch
+   form. A theme that never mentions it keeps rendering its own words, which is
+   allowed and not invisible: construction warns once when an application
+   configured a graphic or asked for no heading and the active theme never reads
+   the variable. Do not remove the `h1` for the `none` case, clip it: the heading
+   is what names the page that is demanding a password.
 
 ## Verify
 
@@ -50,8 +58,8 @@ package. It runs every rule construction applies, with no application built. It 
 the only automated check a theme has: the framework cannot see a theme until it is
 imported, and by then startup has already decided. It checks templates, blocks,
 links, and `flash`, rendering the base layout once per kind. It does not check other
-template variables (`siteTitle`, `navElements`, `user`, `csrfInput`), so confirm by
-eye that a real page shows them.
+template variables (`siteTitle`, `loginTitle`, `navElements`, `user`, `csrfInput`), so
+confirm by eye that a real page shows them.
 
 Then check by eye that an application page extending `@core/base.p2` picks the theme
 up without editing anything, since that is the contract the namespace exists to make

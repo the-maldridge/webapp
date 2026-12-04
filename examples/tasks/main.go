@@ -27,6 +27,7 @@ package main
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -69,6 +70,28 @@ const (
 // ones. It is the example's own variable because the option it maps to is a
 // directory, which is not something an environment default would ever get right.
 const EnvTemplateDebug = "TASKS_TEMPLATE_DEBUG"
+
+// EnvLoginTitle names what the login page shows instead of the words "Sign in":
+// a graphic's name among the files below, "none" to hide the heading, or
+// "text some words" to show words the operator chose.
+//
+// It can name any file the binary already contains and no file it does not, and
+// that asymmetry is the whole design: a deployment variable changes which
+// picture the login page draws, and cannot make the server read from a location
+// nobody compiled in.
+const EnvLoginTitle = "TASKS_LOGIN_TITLE"
+
+// brandFS is the example's artwork.
+//
+// It is embedded separately from the module's static tree, and the difference is
+// not tidiness: everything below static/ is served to anyone at
+// /static/tasks/..., which is right for a stylesheet and wrong for anything else.
+// The framework serves exactly the one file named by WithLoginTitle, so this tree
+// can hold the source of the mark, a note about its licence, or whatever else the
+// application wants to carry without any of it becoming a URL.
+//
+//go:embed brand
+var brandFS embed.FS
 
 func main() {
 	if err := run(); err != nil {
@@ -126,6 +149,8 @@ func options() []webapp.Option {
 		// already capped. The headroom over the module's own per-file cap
 		// (5 MiB) is the multipart framing around the file.
 		webapp.WithMaxBodyBytes(8 << 20),
+
+		loginTitleOption,
 	}
 
 	if debug := strings.TrimSpace(os.Getenv(EnvTemplateDebug)); debug != "" {
@@ -138,6 +163,23 @@ func options() []webapp.Option {
 	}
 	return append(opts, webapp.WithDBOptions(dbOpts...))
 }
+
+// loginTitleOption is the example's login heading, named rather than inlined in
+// options() so the integration test builds an application that really has it instead
+// of one that merely looks as if it does.
+//
+// The alternative text is left unset, which makes the framework use the site title,
+// and is what an application whose mark IS its name wants: there is only one useful
+// description of such a picture, and writing it twice is how the two copies drift
+// apart. TASKS_LOGIN_TITLE overrides the whole choice, so "none" gets the plain page
+// back and "text Tasks" prints the words the operator typed.
+var loginTitleOption = webapp.WithLoginTitle(webapp.LoginTitle{
+	Mode:   webapp.LoginTitleImage,
+	FS:     brandFS,
+	Path:   "brand/tasks-mark.svg",
+	Width:  96,
+	Height: 96,
+})
 
 // dbConfigured reports whether the environment already chooses a database. If it
 // does, the example stays out of the way: the point of showing both drivers is
