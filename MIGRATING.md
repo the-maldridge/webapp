@@ -255,5 +255,53 @@ carries the requirement to render, so a signup form never has to parse an error
 string. A production service that stores passwords locally with no policy
 configured logs one warning at startup saying so.
 
+### Certificates were never authware's business
+
+authware has two ways in: a password, and an opaque token. Neither can express a
+client certificate, because no string in a request carries one, so an
+application that authenticated agents by certificate used to do it by hand,
+below the middleware, reading `r.TLS` itself. There is a place for it now.
+
+```go
+type hostPrincipal struct{}
+
+func (hostPrincipal) Name() string { return "hosts" }
+
+func (hostPrincipal) AuthCert(r *http.Request) (authware.User, error) {
+	chains := auth.VerifiedChains(r) // verified by the handshake, not by you
+	if len(chains) == 0 || len(chains[0]) == 0 {
+		return authware.User{}, new(authware.ErrUnauthenticated)
+	}
+	host, _, _ := strings.Cut(chains[0][0].Subject.CommonName, ".")
+	return authware.User{Identity: host, Groups: map[string]struct{}{"POTD:AGENT": {}}}, nil
+}
+
+svc, err := auth.New(a.DB,
+    auth.WithSessionKey(os.Getenv("AUTHWARE_SESSION_KEY")),
+    auth.WithCertMechanism(hostPrincipal{}),
+)
+```
+
+Three things are different from the hand-rolled version, and all three are the
+reason to move:
+
+- Read `auth.VerifiedChains`, never `r.TLS.PeerCertificates[0]`. The latter is
+  whatever the client sent, signed by nobody, and it will look right in every
+  test that does not perform a handshake against an unknown issuer.
+- The listener has to verify. `webapp.WithTLSClientCAs` and
+  `webapp.WithTLSClientAuth(webapp.TLSClientAuthVerifyIfGiven)` (or
+  `TLSClientAuthRequireAndVerify`) are what make a chain exist; in
+  `TLSClientAuthRequest` mode nothing is verified and no mechanism is consulted.
+  An application that guards a route with `RequireCert` and cannot produce a
+  verified certificate now refuses to start instead of serving 401s forever.
+- The credential is orthogonal to the others. Sessions, Basic, and bearer
+  tokens resolve first, exactly as before, and a session that a certificate once
+  minted does not satisfy `RequireCert`. An agent that held a key cannot keep
+  opening a machine route from a cookie.
+
+`WithCertCSRFExemption()` is available for an agent that posts JSON, and most
+applications do not need it: the CSRF check fires for a session or for a request
+that carried the CSRF cookie, and an agent carrying neither is already through.
+
 `CHANGELOG.md` lists the same items from the release-history point of view, and
 `go doc github.com/the-maldridge/webapp/auth` is the authoritative signature list.

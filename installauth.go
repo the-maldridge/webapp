@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/the-maldridge/webapp/auth"
 )
@@ -170,6 +171,41 @@ func (a *App) Guard(p auth.Perm) func(http.Handler) http.Handler {
 // denies rather than passing through when no service is installed.
 func (a *App) Guarded(p auth.Perm, h http.HandlerFunc) http.HandlerFunc {
 	return a.Guard(p)(h).ServeHTTP
+}
+
+// RequireCert returns middleware that refuses a request that did not arrive
+// over a connection whose client certificate verified.
+//
+// It is the certificate counterpart of Guard, and it exists at this level
+// rather than leaving applications to reach for Service.RequireCert directly
+// for one reason: the check that makes it worth having is the one that refuses
+// to start an application whose route table demands a certificate the listener
+// was never configured to verify. See checkConfiguration.
+func (a *App) RequireCert() func(http.Handler) http.Handler {
+	// Recorded for checkConfiguration, which runs when the application starts
+	// serving. It cannot be checked here: modules register their routes during
+	// construction, before any service is installed, so the answer would always
+	// be "no" at this point in the process.
+	a.certGuardUsed = true
+
+	var once sync.Once
+	var guard func(http.Handler) http.Handler
+
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			svc := a.AuthService()
+			if svc == nil {
+				denyConfiguration(w, r)
+				return
+			}
+			// Built once per guarded route rather than per request: the check
+			// for a service with no certificate mechanism is a configuration
+			// complaint, and a configuration complaint repeated on every
+			// request is a log nobody reads.
+			once.Do(func() { guard = svc.RequireCert() })
+			guard(next).ServeHTTP(w, r)
+		})
+	}
 }
 
 // Public returns the handler unchanged, under a name that records the decision.

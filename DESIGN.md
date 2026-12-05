@@ -787,6 +787,73 @@ Construction does not run that check, because it compiles templates rather than 
 theme that fails it still boots and loses its notices. A flash is for browsers: a JSON client
 renders nothing, so a flash set on an API response waits until the same client next loads a page.
 
+### 7.8 Certificates as credentials
+
+A client certificate is the only credential in this design that is verified before the request is
+read, and that one fact decides most of the shape below. Everything else about certificates is
+transport.
+
+**The listener decides trust, the mechanism decides meaning.** `webapp.WithTLS`,
+`webapp.WithTLSClientCAs`, and `webapp.WithTLSClientAuth` configure the handshake: which keypair
+to serve, which authorities to believe, and whether to ask for a certificate, require one, or
+require and verify one. `auth.WithCertMechanism` installs the code that says what a certificate
+that already verified *means*, which is the half no transport layer can decide. The division is
+why a mechanism is consulted only for a connection with a verified chain: an application cannot be
+allowed to make a trust decision it lacks the key material for, so it is offered only the decision
+it is qualified to make.
+
+**`VerifiedChains`, not `PeerCertificates`.** `r.TLS.PeerCertificates` holds whatever the client
+chose to send, signed by nobody in particular, and `r.TLS.VerifiedChains` is populated only when
+the handshake built a chain to a configured authority. Reading the first peer certificate is
+reading a document the client wrote, and it looks correct in every test that does not perform a
+real handshake against an unknown issuer. `auth.VerifiedChains(r)` is the accessor so there is one
+way to ask, and `fromCert` refuses before any mechanism runs when it is empty, which also means a
+listener configured to *request* certificates consults no mechanism at all. Nothing is verified in
+that mode, and "the client told us who it is" is not authentication.
+
+**A certificate is a third credential, not a password.** `auth.CertMechanism` is not
+`authware.Authenticator` and it is not `authware.TokenAuthenticator`, and that is the one place
+this package deliberately breaks the rule about taking authware's shape. Both authware interfaces
+take a string: a password, or an opaque token. A certificate is a chain on a connection, and no
+string in the request carries it. Passing the subject in as the "password" would have made an
+agent work and made every log line, audit trail, and revocation story about a *host* principal a
+lie about what credential was used. The chain in `resolve` runs session, then Basic, then bearer
+token, then certificate, so installing certificate support cannot change what a request that
+already authenticated resolves to.
+
+**Hosts are not people.** A certificate usually names a machine, and a machine principal that
+acquires a session cookie behaves like a person forever after, from a jar it no longer controls.
+`RequireCert` therefore asks for the certificate on *this* request rather than accepting an
+identity that once came from one. A human with a personal certificate uses the other composition:
+verify the certificate, `svc.Issue` a session, redirect, and the rest of the application is
+ordinary cookies. That costs a revocation window worth stating to operators: groups are frozen
+when the session is minted, so a revoked certificate keeps its access until the session expires,
+which is an argument for a short `AUTHWARE_SESSION_LIFETIME` on an application that does this.
+
+**CSRF exemption is asked for, not assumed.** A verified client certificate cannot be presented by
+a cross-site form, so the check adds nothing to such a request, and an agent posting JSON fails
+every call if a token is demanded. But "cannot be forged" is an argument about the transport, and
+the transport belongs to the deployment: one listener that also serves browsers, or a proxy that
+injects a client certificate from somewhere else, moves the argument out of reach. The default
+keeps the check on, which in practice costs nothing, because the check fires for a session or for a
+request that carried the CSRF cookie, and an agent has neither.
+
+**Startup refuses an impossible route table.** A route guarded by `RequireCert` on an application
+with no service, no mechanism, no TLS, or a client-auth mode that never verifies cannot ever admit
+a request. It fails closed, so it is not a hole, but it is otherwise indistinguishable from a
+broken client: 401 forever, logs that look like someone is knocking, and three configuration
+decisions made by three different people. That is why `ServeListener` refuses to listen in that
+state and names the missing piece. It cannot be a construction error, because a module registers
+its routes during `New`, before any authentication service exists to ask, so the flag is recorded
+at registration and read once serving is about to begin.
+
+`webapptest.NewAppTLS` exists because none of the above is testable against a fabricated `r.TLS`
+field. It generates an authority, a server certificate for 127.0.0.1, and a client certificate per
+subject into the test's temporary directory, performs real handshakes, and hands back the three
+callers a test of this needs: one holding a certificate the server issued, one holding a
+certificate the server has never heard of, and one holding nothing. Certificates are generated
+rather than committed because a committed test key is a key someone copies into a deployment, and
+its presence in a repository is a finding in every scan of it.
 
 
 ## 8. Routing, middleware, and errors (`webapp`)

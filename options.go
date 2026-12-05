@@ -294,3 +294,70 @@ func WithModule(modules ...ModuleInfo) Option {
 		return nil
 	}
 }
+
+// WithTLS serves over HTTPS using the certificate and key in the named
+// PEM files. Without it, and without the matching environment variables,
+// the application serves plain HTTP.
+//
+// The arguments are paths rather than bytes. A private key passed as a
+// string ends up copied into a configuration struct, a debug dump, and
+// possibly a crash report, and it is usually assembled from a secret
+// store by something that had to write it somewhere first anyway. A path
+// says "the key is in the file the deployment manages", which is the
+// arrangement every container runtime, certificate manager, and systemd
+// unit already provides.
+func WithTLS(certFile, keyFile string) Option {
+	return func(c *Config) error {
+		if certFile == "" || keyFile == "" {
+			return fmt.Errorf("WithTLS: both a certificate and a key are required, got cert %q and key %q", certFile, keyFile)
+		}
+		c.ensureTLS().CertFile = certFile
+		c.ensureTLS().KeyFile = keyFile
+		return nil
+	}
+}
+
+// WithTLSClientCAs names the PEM bundles of certificate authorities whose
+// client certificates this server trusts. Naming authorities is what makes
+// a client certificate mean something: a certificate that arrives from
+// anywhere, verified against nothing, is a document the client wrote.
+//
+// Presenting a certificate is only useful once the server knows whom to
+// believe, so this option pairs with WithTLSClientAuth; configuring
+// authorities with a mode that never verifies them is a startup error
+// rather than a requirement that quietly does nothing.
+func WithTLSClientCAs(paths ...string) Option {
+	return func(c *Config) error {
+		var clean []string
+		for _, path := range paths {
+			if path = strings.TrimSpace(path); path == "" {
+				return errors.New("WithTLSClientCAs: certificate authority paths may not be empty")
+			}
+			clean = append(clean, path)
+		}
+		if len(clean) == 0 {
+			return errors.New("WithTLSClientCAs: at least one certificate authority file is required")
+		}
+		c.ensureTLS().ClientCAFiles = clean
+		return nil
+	}
+}
+
+// WithTLSClientAuth says what the server does with a client certificate.
+// See TLSClientAuth for what the modes mean.
+//
+// It is a separate option rather than an argument of WithTLS because the
+// two questions have different owners: the certificate files belong to the
+// image, and whether the server demands to know who is connecting is a
+// decision about the deployment's threat model, which is exactly the kind
+// of thing an operator needs to be able to change without a rebuild.
+func WithTLSClientAuth(mode TLSClientAuth) Option {
+	return func(c *Config) error {
+		parsed, err := parseTLSClientAuth(string(mode))
+		if err != nil {
+			return fmt.Errorf("WithTLSClientAuth: %w", err)
+		}
+		c.ensureTLS().ClientAuth = parsed
+		return nil
+	}
+}

@@ -11,6 +11,61 @@ the old and new signatures.
 
 ## Unreleased
 
+### Added
+
+- **TLS, including client certificates.** An application that terminates TLS
+  itself no longer leaves the framework: `webapp.WithTLS(certFile, keyFile)`
+  turns on HTTPS, `webapp.WithTLSClientCAs(paths...)` names the authorities
+  whose client certificates to trust, and `webapp.WithTLSClientAuth(mode)`
+  states how insistently to ask for one, using one of `webapp.TLSClientAuthNone`,
+  `TLSClientAuthRequest`, `TLSClientAuthVerifyIfGiven`, or
+  `TLSClientAuthRequireAndVerify`. The same four settings read from
+  `<PREFIX>_TLS_CERT`, `<PREFIX>_TLS_KEY`, `<PREFIX>_TLS_CLIENT_CA` (a
+  comma-separated list of files), and `<PREFIX>_TLS_CLIENT_AUTH`. An
+  application that sets none of them serves plain HTTP exactly as before.
+
+  The material is read and checked during `New`, so a keypair that does not
+  match, a file holding no certificate, and a mode that contradicts the
+  configured authorities are construction failures rather than a first
+  handshake nobody explains. An invalid `<PREFIX>_TLS_CLIENT_AUTH` is reported
+  even when an option overrode it, because a typo in an environment variable
+  that silently does nothing is the worst kind of configuration bug.
+
+- **Certificates as a credential.** `auth.ViaCert` is a third way a request can
+  arrive authenticated, alongside sessions and header credentials. An
+  application installs `auth.CertMechanism` implementations with
+  `auth.WithCertMechanism`, and a mechanism is consulted only for a connection
+  whose client certificate the handshake verified, which `auth.VerifiedChains`
+  reports. A mechanism decides what a trusted certificate means: which subject
+  is which principal, and what a host may do.
+
+- **`RequireCert`, for routes a cookie must not unlock.** `App.RequireCert()`
+  and `Router.RequireCert` admit a request only if this very request arrived
+  over a connection whose client certificate verified. It is deliberately
+  stricter than "this identity once came from a certificate": a session a
+  certificate minted keeps working on human routes and does not reach a machine
+  route. Where both matter, compose the guards
+  (`r.RequireCert(svc.Require(auth.P("potd", "agent"))(h))`). A route table that
+  asks for a certificate the listener can never supply is refused at startup
+  rather than served as permanent 401s.
+
+- **`auth.WithCertCSRFExemption()`,** off by default. With it, a request that
+  authenticated by certificate skips the CSRF check, which is the correct
+  answer for an agent posting JSON on a deployment where the transport is under
+  the operator's control. Without it the check still applies, and it is
+  usually harmless: a client that carries no cookies never triggers it.
+
+- **TLS in tests.** `webapptest.NewAppTLS` builds an application with a
+  generated certificate authority, a server certificate valid for 127.0.0.1,
+  and `verify-if-given` client authentication, so `Serve` returns an `https`
+  URL and the harness can hand a test the three callers that matter:
+  `CertClient(cn)` presents a certificate this server issued,
+  `UntrustedCertClient(cn)` presents one it has never heard of, and
+  `NoCertClient()` is a browser. Certificates are generated per test and the
+  handshake is real, because a fabricated `r.TLS` field asserts only that the
+  code parses a structure the test made up, including a chain that never
+  verified, which is the defect certificate authentication exists to prevent.
+
 ### Changed
 
 - **Breaking (behavior):** the framework no longer decides how strong a

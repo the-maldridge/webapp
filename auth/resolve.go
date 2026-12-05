@@ -30,6 +30,13 @@ const (
 
 	// ViaToken means an Authorization: Bearer token was verified.
 	ViaToken
+
+	// ViaCert means the TLS handshake verified a client certificate and a
+	// certificate mechanism claimed the identity it names. It is the only
+	// Via whose credential is presented by the connection rather than by a
+	// header or a cookie, which is what makes a guard able to insist that
+	// this request, and not a session minted from a similar one, carried it.
+	ViaCert
 )
 
 // String names the mechanism for logs.
@@ -41,6 +48,8 @@ func (v Via) String() string {
 		return "basic"
 	case ViaToken:
 		return "token"
+	case ViaCert:
+		return "cert"
 	default:
 		return "anonymous"
 	}
@@ -60,8 +69,10 @@ type AuthInfo struct {
 	// hint about which half of a credential was wrong.
 	Err error
 
-	// Expires is when a session-derived identity stops being valid. Zero for
-	// header-authenticated requests, which are re-verified every time.
+	// Expires is when the credential that produced this identity stops being
+	// valid: the session's expiry for a session, the leaf certificate's
+	// NotAfter for a client certificate. Zero for header-authenticated
+	// requests, which are re-verified every time.
 	Expires time.Time
 }
 
@@ -95,6 +106,16 @@ func infoFromContext(ctx context.Context) (AuthInfo, bool) {
 // the one Authorization header, so a request never carries both; bearer is
 // simply tried first.
 //
+// The certificate is tried last, and for a different reason than the ordering
+// above: it is not competing for the same slot. A client certificate is
+// presented by the connection, so a browser that happens to hold one and an
+// agent that holds only one both look the same at this point in the chain, and
+// an identity chosen from a cookie is an identity somebody already logged in
+// with. Trying the credential a human or a machine deliberately sent before the
+// one the transport volunteered keeps "who is this request?" answering the
+// question that was asked. Nothing that exists today changes: an application
+// with no certificate mechanism installed behaves exactly as it did.
+//
 // A credential that fails does not stop the search. An application that
 // rotated its session key leaves every browser holding a cookie that cannot
 // open, and those same browsers may be running an API client with a valid
@@ -117,6 +138,12 @@ func (s *Service) resolve(r *http.Request) AuthInfo {
 
 	if user, ok, err := s.fromBasic(r); ok {
 		return AuthInfo{User: user, Via: ViaBasic}
+	} else if err != nil {
+		failures = append(failures, err)
+	}
+
+	if user, expires, ok, err := s.fromCert(r); ok {
+		return AuthInfo{User: user, Via: ViaCert, Expires: expires}
 	} else if err != nil {
 		failures = append(failures, err)
 	}

@@ -86,6 +86,20 @@ func (r Router) RequireLogin(h http.HandlerFunc) http.HandlerFunc {
 	return r.app.Guarded(auth.Perm{}, h)
 }
 
+// RequireCert returns the handler wrapped in a client-certificate check: the
+// request itself has to have arrived over a connection whose client certificate
+// verified, not merely been authenticated by something a certificate once
+// produced.
+//
+// It is a route-level wrapper rather than a permission because no permission can
+// express it. A session minted from a host certificate holds whatever groups the
+// mechanism granted, so a guard reading the session would accept a cookie on a
+// machine that never held the key. Compose it with Guard when the certificate
+// also has to carry a grant.
+func (r Router) RequireCert(h http.HandlerFunc) http.HandlerFunc {
+	return r.app.RequireCert()(h).ServeHTTP
+}
+
 // Public returns the handler unchanged, under a name that records the
 // decision. Paired with an application that gates by default, it makes every
 // route state whether it needs an identity.

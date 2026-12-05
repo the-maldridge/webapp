@@ -71,6 +71,15 @@ type Service struct {
 	// tokenMechanisms resolve bearer tokens, in order.
 	tokenMechanisms []TokenMechanism
 
+	// certMechanisms resolve verified client certificates, in order. Empty
+	// means a certificate authenticates nothing, which is also what a
+	// listener that never verifies one means.
+	certMechanisms []CertMechanism
+
+	// certCSRFExempt records the opt-in in WithCertCSRFExemption. The zero
+	// value is the safe side of it.
+	certCSRFExempt bool
+
 	logger *slog.Logger
 
 	// now is a seam so expiry can be tested without waiting.

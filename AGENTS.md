@@ -67,6 +67,7 @@ published version.
 | Report a write's result after a redirect | `go doc github.com/the-maldridge/webapp.App.Flash` and `.../auth.Flash`, then DESIGN §7.7 |
 | Stop a background worker or hijacked connections | `go doc github.com/the-maldridge/webapp.Stopper`, then DESIGN §9 |
 | Add an auth mechanism | `go doc github.com/the-maldridge/webapp/auth.WithMechanism` and `...auth.Service.TokenMechanisms`, then DESIGN §7.6 |
+| Add certificate authentication | `go doc github.com/the-maldridge/webapp.WithTLSClientAuth`, `...auth.WithCertMechanism`, `...webapp.App.RequireCert`, then DESIGN §7.8 |
 | Query or migrate | `go doc github.com/the-maldridge/webapp/db`, then DESIGN §6 |
 | Write a test | `go doc github.com/the-maldridge/webapp/webapptest` and `.../testas`, then DESIGN §13 |
 | Author or change a theme | DESIGN §5.2 and `go doc github.com/the-maldridge/webapp/themetest` |

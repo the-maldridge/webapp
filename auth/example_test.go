@@ -328,3 +328,54 @@ func ExampleRequireOwnership() {
 	}
 	fmt.Println(own.Identity, own.ProfileID)
 }
+
+// hostMech turns a verified client certificate into a host principal. It is the
+// shape an application writes when its clients are machines with certificates:
+// decide what a trusted chain means, and nothing else.
+type hostMech struct{}
+
+func (hostMech) Name() string { return "hosts" }
+
+// AuthCert is asked only for a request whose certificate the handshake already
+// verified, so it never decides whether to trust the chain. It reads the first
+// label of the subject as the host's name and gives that principal the one grant
+// a host needs.
+func (hostMech) AuthCert(r *http.Request) (authware.User, error) {
+	chains := auth.VerifiedChains(r)
+	if len(chains) == 0 || len(chains[0]) == 0 {
+		return authware.User{}, new(authware.ErrUnauthenticated)
+	}
+	host, _, _ := strings.Cut(chains[0][0].Subject.CommonName, ".")
+	if host == "" {
+		return authware.User{}, new(authware.ErrUnauthenticated)
+	}
+	return authware.User{Identity: host, Groups: map[string]struct{}{"POTD:AGENT": {}}}, nil
+}
+
+// ExampleWithCertMechanism installs a certificate mechanism and guards a route
+// with it. The listener has to verify client certificates for any of it to fire;
+// see webapp.WithTLSClientCAs and webapp.WithTLSClientAuth.
+func ExampleWithCertMechanism() {
+	d, err := db.New(db.WithDriver(db.DriverSQLite), db.WithPath("potd.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer d.Close()
+
+	svc, err := auth.New(d,
+		auth.WithSessionKey("set-me-from-a-secret-manager"),
+		auth.WithCertMechanism(hostMech{}),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// RequireCert asks for the certificate on this request, not for a session
+	// that once came from one, and it says nothing about permissions. Where a
+	// route needs both, compose the two guards.
+	handler := svc.RequireCert()(svc.Require(auth.P("potd", "agent"))(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintln(w, "escrow updated")
+		})))
+	_ = handler
+}

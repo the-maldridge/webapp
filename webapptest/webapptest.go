@@ -80,6 +80,7 @@ import (
 	"github.com/the-maldridge/webapp"
 	"github.com/the-maldridge/webapp/auth"
 	"github.com/the-maldridge/webapp/db"
+	"github.com/the-maldridge/webapp/internal/tlsfixtures"
 )
 
 // EnvTestPostgresDSN names the environment variable that switches a test
@@ -134,6 +135,15 @@ type App struct {
 
 	// live is the base URL of the loopback server Serve started, or empty.
 	live string
+
+	// tlsFix is the generated authority backing a TLS test application, and
+	// nil for one built by NewApp.
+	tlsFix *tlsfixtures.Tree
+
+	// untrustedFix is the authority behind UntrustedCertClient, made on first
+	// use because most TLS tests never ask what happens when the certificate
+	// is no good.
+	untrustedFix *tlsfixtures.Tree
 }
 
 // NewApp builds an application for a test.

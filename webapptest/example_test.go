@@ -8,8 +8,11 @@ package webapptest_test
 import (
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"testing"
+
+	"github.com/the-maldridge/authware"
 
 	"github.com/the-maldridge/webapp"
 	"github.com/the-maldridge/webapp/auth"
@@ -144,4 +147,102 @@ func ExampleApp_Serve() {
 	if err == nil {
 		fmt.Println(resp.StatusCode)
 	}
+}
+
+// certPrincipal turns a verified client certificate into a principal. The
+// mechanism is what an application writes; everything else here is the harness
+// arranging the handshake that makes it meaningful.
+type certPrincipal struct{}
+
+func (certPrincipal) Name() string { return "hosts" }
+
+func (certPrincipal) AuthCert(r *http.Request) (authware.User, error) {
+	chains := auth.VerifiedChains(r)
+	if len(chains) == 0 || len(chains[0]) == 0 {
+		return authware.User{}, new(authware.ErrUnauthenticated)
+	}
+	return authware.User{Identity: chains[0][0].Subject.CommonName}, nil
+}
+
+func ExampleNewAppTLS() {
+	a := webapptest.NewAppTLS(testT())
+	a.InstallAuth(auth.WithCertMechanism(certPrincipal{}))
+	defer a.Close()
+
+	// The generated authority, the server certificate valid for 127.0.0.1, and
+	// verify-if-given client auth are already configured, so one application
+	// serves a browser and a certificate-holding agent on the same port. Serve
+	// returns an https URL, and the three clients below are the three callers a
+	// test of this arrangement needs.
+	base := a.Serve()
+
+	agent := a.CertClient("box.example.com")
+	resp, err := agent.Post(base+"/api/escrow/update-token", "application/json", nil)
+	if err == nil {
+		resp.Body.Close()
+	}
+
+	// A browser trusts the server and holds nothing of its own.
+	browser := a.NoCertClient()
+	if _, err := browser.Get(base + "/ui/"); err != nil {
+		panic(err)
+	}
+
+	// A certificate from an authority this server has never heard of fails the
+	// handshake, so the request never reaches a handler. Asserting that is the
+	// half of certificate authentication that is otherwise invisible.
+	rogue := a.UntrustedCertClient("box.example.com")
+	if _, err := rogue.Get(base + "/api/escrow/update-token"); err == nil {
+		panic("an untrusted certificate completed the handshake")
+	}
+}
+
+// ExampleApp_CertSession shows the composition a person with a personal
+// certificate uses: the certificate is verified once, buys a session, and the
+// rest of the application is ordinary cookies. The machine route keeps asking
+// for the certificate on every request.
+//
+// A minted session freezes its groups at that moment, so a certificate revoked
+// afterward keeps its access until the session expires. Shorten
+// AUTHWARE_SESSION_LIFETIME on an application that uses this composition.
+func ExampleApp_certSession() {
+	a := webapptest.NewAppTLS(testT())
+	svc := a.InstallAuth(auth.WithCertMechanism(certPrincipal{}))
+	defer a.Close()
+
+	a.Route("/ui", func(r webapp.Router) {
+		r.Post("/login-cert", func(w http.ResponseWriter, req *http.Request) {
+			user, err := certPrincipal{}.AuthCert(req)
+			if err != nil {
+				http.Error(w, "no usable certificate", http.StatusUnauthorized)
+				return
+			}
+			if err := svc.Issue(w, user); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			a.SeeOther(w, req, "/ui/whereami")
+		})
+		r.Get("/whereami", r.RequireLogin(func(w http.ResponseWriter, req *http.Request) {
+			user, _ := auth.UserFrom(req)
+			fmt.Fprintf(w, "hello %s", user.Identity)
+		}))
+	})
+	base := a.Serve()
+
+	// The jar is the session's carrier. CertClient deliberately has none,
+	// because a machine principal that kept a browser's CSRF cookie would make
+	// a test of the CSRF rules agree with the implementation by accident.
+	cert := a.CertClient("person@example.com")
+	cert.Jar, _ = cookiejar.New(nil)
+	if resp, err := cert.Post(base+"/ui/login-cert", "application/x-www-form-urlencoded", nil); err == nil {
+		resp.Body.Close()
+	}
+
+	// The cookie now opens human routes...
+	if _, err := a.NoCertClient().Get(base + "/ui/whereami"); err != nil {
+		panic(err)
+	}
+	// ...and does not open a machine route, because that guard asks for the
+	// credential on the request that uses it.
 }

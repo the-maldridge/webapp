@@ -2,6 +2,7 @@ package webapp
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log"
@@ -43,8 +44,12 @@ type App struct {
 
 	// Handler is the HTTP entrypoint: the router with the middleware
 	// stack. It is exported so an application can wrap the whole thing
-	// (mutual TLS, a proxy-protocol listener, a test server) without
-	// going through Serve.
+	// (a proxy-protocol listener, a test server, a protocol the
+	// framework does not terminate) without going through Serve. TLS is
+	// not one of those reasons any more: WithTLS and WithTLSClientAuth
+	// configure it, which keeps the certificate policy in the same place
+	// as the rest of the configuration instead of in whatever wrapper the
+	// application happened to write.
 	Handler http.Handler
 
 	// shared are per-render providers added with Share.
@@ -92,6 +97,20 @@ type App struct {
 
 	// server is set by ServeListener and read by Shutdown.
 	server *http.Server
+
+	// tlsConfig is the TLS configuration resolved during construction,
+	// and nil when the application serves plain HTTP. It is built once,
+	// in New, so that a keypair that does not load is a failure of New
+	// rather than of the first handshake, and so that ServeListener has
+	// no error path of its own to invent.
+	tlsConfig *tls.Config
+
+	// certGuardUsed records that a route was registered behind RequireCert.
+	// The flag rather than a check at registration time, because a module's
+	// routes are registered during construction, before any authentication
+	// service exists to ask. checkConfiguration reads it once serving is
+	// about to begin, by which point the answer is knowable.
+	certGuardUsed bool
 
 	// mux is the router that Handler dispatches to after the middleware
 	// chain. It is kept separate because the chain wraps it rather than
@@ -165,6 +184,20 @@ func New(opts ...Option) (*App, error) {
 		return nil, err
 	}
 	a.theme = theme
+
+	// The keypair and the client authorities are read from disk here, at
+	// the same moment the theme name is checked, because both are the
+	// cheapest kind of deployment mistake there is and both are
+	// expensive to discover later: a certificate that will not load shows
+	// up as a client-visible handshake failure, and a client CA bundle
+	// that cannot be read shows up as nothing at all.
+	if config.TLS != nil {
+		tlsConfig, err := config.serverTLSConfig()
+		if err != nil {
+			return nil, err
+		}
+		a.tlsConfig = tlsConfig
+	}
 
 	// Components contribute models before the database opens, so a
 	// component's tables exist on the first boot rather than the second.
@@ -361,7 +394,7 @@ func (a *App) Serve(addr string) error {
 // separate method so that the timeouts a Config produced can be inspected
 // without starting a listener.
 func (a *App) newServer() *http.Server {
-	return &http.Server{
+	srv := &http.Server{
 		Handler: a.Handler,
 
 		// These come from Config and default to non-zero values. An
@@ -379,12 +412,31 @@ func (a *App) newServer() *http.Server {
 		// slog keeps one stream with one format.
 		ErrorLog: log.New(&slogWriter{logger: a.log()}, "", 0),
 	}
+
+	// ServeTLS clones this configuration before it mutates the protocol
+	// list, so one resolved config can back every server an application
+	// starts.
+	if a.tlsConfig != nil {
+		srv.TLSConfig = a.tlsConfig
+	}
+	return srv
 }
 
 // ServeListener serves on an already-bound listener. It exists for a
-// socket-activated process, a TLS listener assembled elsewhere, and a
+// socket-activated process, a listener passed in by a supervisor, and a
 // test that bound port 0 and needs to learn which port it got.
+//
+// When TLS is configured the handshake happens here, on top of the
+// listener that is given, so pass a plain network listener. A listener
+// that already terminated TLS elsewhere should be served by an
+// application that left TLS unconfigured; the framework will not try to
+// unwrap a connection twice.
 func (a *App) ServeListener(ln net.Listener) error {
+	if err := a.checkConfiguration(); err != nil {
+		ln.Close()
+		return err
+	}
+
 	srv := a.newServer()
 
 	a.mu.Lock()
@@ -396,13 +448,74 @@ func (a *App) ServeListener(ln net.Listener) error {
 	a.server = srv
 	a.mu.Unlock()
 
-	slog.Info("webapp: listening", "addr", ln.Addr().String(), "production", a.Config.Production)
+	fields := []any{"addr", ln.Addr().String(), "production", a.Config.Production}
+	if a.tlsConfig != nil {
+		// Both halves are logged because "tls=on" alone hides the only
+		// number that matters on an mTLS deployment: an operator reading
+		// a startup log should be able to see that client certificates are
+		// not being required before they look for the reason nobody can
+		// authenticate.
+		fields = append(fields, "tls", "on", "client_auth", a.clientAuthMode())
+	}
+	slog.Info("webapp: listening", fields...)
 
-	err := srv.Serve(ln)
+	var err error
+	if a.tlsConfig != nil {
+		// The certificates are already loaded into TLSConfig, so both file
+		// arguments are empty. Handing net/http the paths instead would
+		// read the files a second time, at the last moment at which a
+		// startup failure was still possible, and would make the check in
+		// New a rehearsal of the thing that actually matters.
+		err = srv.ServeTLS(ln, "", "")
+	} else {
+		err = srv.Serve(ln)
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
 	return err
+}
+
+// clientAuthMode names the configured client-auth mode for logs, using
+// the default when the configuration left it empty.
+func (a *App) clientAuthMode() string {
+	if a.Config.TLS == nil || a.Config.TLS.ClientAuth == "" {
+		return string(TLSClientAuthNone)
+	}
+	return string(a.Config.TLS.ClientAuth)
+}
+
+// checkConfiguration reports the wiring that cannot be decided at
+// registration time and must not be left to reveal itself as a client that
+// cannot get in.
+//
+// The case it exists for is a route guarded by certificate on an application
+// that can never produce one. That combination fails closed, so it is not a
+// security hole, but it is otherwise indistinguishable from a broken client:
+// every request returns 401, the logs look like someone is knocking, and the
+// reason is three configuration decisions made by three different people.
+// Refusing to listen costs nothing, because the state is permanent, and an
+// application that cannot serve its own route table should say so with an exit
+// status rather than a status code.
+func (a *App) checkConfiguration() error {
+	if !a.certGuardUsed {
+		return nil
+	}
+
+	const prefix = "webapp: a route is guarded by RequireCert"
+	svc := a.AuthService()
+	switch {
+	case svc == nil:
+		return errors.New(prefix + " but no authentication service is installed")
+	case !svc.HasCertMechanisms():
+		return errors.New(prefix + " but no certificate mechanism is installed; add one with auth.WithCertMechanism")
+	case a.Config.TLS == nil:
+		return errors.New(prefix + " but the application serves plain HTTP, so no client certificate can ever arrive")
+	case !a.Config.TLS.ClientAuth.needsClientCAs():
+		return fmt.Errorf("%s but client auth is %q, which never verifies a certificate; use verify-if-given or require-and-verify",
+			prefix, a.clientAuthMode())
+	}
+	return nil
 }
 
 // Shutdown stops the server gracefully: the listener closes immediately

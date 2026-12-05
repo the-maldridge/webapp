@@ -235,6 +235,10 @@ func CSRFInput(r *http.Request) string {
 //     about who sent it.
 //   - Cookie-authenticated unsafe requests must present a token bound to the
 //     identity in the session.
+//   - Certificate-authenticated unsafe requests are exempt only when the
+//     application asked for that with WithCertCSRFExemption; otherwise they
+//     follow the anonymous rule below, which a machine client with no cookies
+//     passes without being asked for a token.
 //   - Anonymous unsafe requests must present one when the CSRF cookie came
 //     along, which is the condition a browser satisfies and curl does not.
 //     Without the rule, anonymous API posts break; with it, a cross-site
@@ -273,6 +277,20 @@ func (s *Service) CSRFMiddleware() func(http.Handler) http.Handler {
 			// request has proved nothing, and treating it as exempt would be a
 			// way to turn the exemption into a bypass.
 			if info.Via == ViaBasic || info.Via == ViaToken {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			// A verified client certificate is equally unforgeable cross-site,
+			// but the exemption is opt-in rather than automatic. The argument
+			// that a browser cannot present one is an argument about the
+			// transport, and the transport belongs to the deployment: the same
+			// listener may also serve browsers, and a proxy on the way here may
+			// hand over a certificate the requester never held. An application
+			// that knows its own topology says so with WithCertCSRFExemption.
+			// Without it, a certificate request still only needs a token if it
+			// came with the CSRF cookie, which a machine client does not.
+			if s.certCSRFExempt && info.Via == ViaCert {
 				next.ServeHTTP(w, r)
 				return
 			}

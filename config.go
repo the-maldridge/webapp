@@ -37,6 +37,17 @@ const (
 	suffixTrustedProxyCount = "_TRUSTED_PROXY_COUNT"
 	suffixMaxBodyBytes      = "_MAX_BODY_BYTES"
 
+	// suffixTLSCert, suffixTLSKey, suffixTLSClientCA, and
+	// suffixTLSClientAuth configure TLS. They are path names and a mode
+	// word rather than key material: a private key that has to survive a
+	// restart cannot live in an environment variable that a container
+	// orchestrator leaks into logs, crash reports, and every child
+	// process. TLS is off unless one of these is set.
+	suffixTLSCert       = "_TLS_CERT"
+	suffixTLSKey        = "_TLS_KEY"
+	suffixTLSClientCA   = "_TLS_CLIENT_CA"
+	suffixTLSClientAuth = "_TLS_CLIENT_AUTH"
+
 	// DefaultEnvPrefix namespaces environment variables when the
 	// application does not choose its own.
 	DefaultEnvPrefix = "WEBAPP"
@@ -142,6 +153,12 @@ type Config struct {
 	// variable, which is the same mechanism that switches modules, and a
 	// theme that has to be named at compile time cannot be switched at all.
 	Theme string
+
+	// TLS describes how this application terminates TLS. Nil, the zero
+	// value, means plain HTTP: TLS is something an application opts into
+	// rather than something it has to remember to switch off, and a
+	// deployment can tell the two apart from the configuration.
+	TLS *TLSConfig
 
 	// Timeouts are the http.Server deadlines.
 	Timeouts Timeouts
@@ -356,6 +373,36 @@ func (c *Config) applyEnv() error {
 			c.MaxBodyBytes = n
 		}
 	}
+	// TLS is filled one field at a time, and only into fields no option
+	// set, because the common real configuration is mixed: the image bakes
+	// the certificate paths in with an option and the operator chooses the
+	// client-auth mode. A pointer created here rather than in newConfig is
+	// what keeps "no TLS variables anywhere" from allocating a struct that
+	// would then have to be validated as an empty, and therefore invalid,
+	// TLS configuration.
+	//
+	// An invalid mode is reported even when an option already settled the
+	// field: a variable the operator typed and that is being ignored is
+	// worth naming, because the alternative is that it stays in the
+	// deployment forever, doing nothing.
+	if v, ok := c.lookup(suffixTLSCert); ok && strings.TrimSpace(v) != "" && (c.TLS == nil || c.TLS.CertFile == "") {
+		c.ensureTLS().CertFile = strings.TrimSpace(v)
+	}
+	if v, ok := c.lookup(suffixTLSKey); ok && strings.TrimSpace(v) != "" && (c.TLS == nil || c.TLS.KeyFile == "") {
+		c.ensureTLS().KeyFile = strings.TrimSpace(v)
+	}
+	if v, ok := c.lookup(suffixTLSClientCA); ok && len(splitList(v)) > 0 && (c.TLS == nil || len(c.TLS.ClientCAFiles) == 0) {
+		c.ensureTLS().ClientCAFiles = splitList(v)
+	}
+	if v, ok := c.lookup(suffixTLSClientAuth); ok && strings.TrimSpace(v) != "" {
+		mode, err := parseTLSClientAuth(v)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("%s%s: %w", c.EnvPrefix, suffixTLSClientAuth, err))
+		case c.TLS == nil || c.TLS.ClientAuth == "":
+			c.ensureTLS().ClientAuth = mode
+		}
+	}
 	if !c.timeoutsSet {
 		for suffix, target := range map[string]*time.Duration{
 			suffixReadTimeout:  &c.Timeouts.ReadTimeout,
@@ -384,6 +431,17 @@ func (c *Config) applyEnv() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// ensureTLS returns the TLS configuration, allocating it on first use.
+// Options and the environment both go through it, so neither has to
+// repeat the allocation, and a Config whose TLS field is still nil at
+// Validate time provably had nothing configured.
+func (c *Config) ensureTLS() *TLSConfig {
+	if c.TLS == nil {
+		c.TLS = &TLSConfig{}
+	}
+	return c.TLS
 }
 
 // lookup returns a prefixed environment variable.
@@ -455,6 +513,18 @@ func (c *Config) Validate() error {
 	for _, prefix := range c.TrustedProxyCIDRs {
 		if _, _, err := net.ParseCIDR(prefix); err != nil {
 			errs = append(errs, fmt.Errorf("trusted proxy %q is not a CIDR prefix: %w", prefix, err))
+		}
+	}
+
+	if c.TLS != nil {
+		// The keypair and the client authorities are loaded here, at
+		// construction, and thrown away. Validate's job is to report the
+		// problem, and New keeps the result it built for itself; the cost
+		// is reading two small files once at startup, which is the
+		// cheapest moment in a process's life to discover that one of
+		// them is wrong.
+		if _, err := c.serverTLSConfig(); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
