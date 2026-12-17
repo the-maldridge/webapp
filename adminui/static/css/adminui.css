@@ -271,3 +271,9 @@
 
 /* Some frameworks stretch every submit button to the width of its form. */
 .adm .adm-button { width: auto; }
+
+/* A framework that sizes every input to its container would push the button
+   beside this one onto its own line. */
+.adm .adm-lookup-row > input { flex: 1; width: auto; height: auto; min-width: 0; margin: 0; }
+.adm .adm-lookup-row { align-items: stretch; }
+.adm .adm-lookup-row > button { margin: 0; }

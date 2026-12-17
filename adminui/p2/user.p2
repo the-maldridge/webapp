@@ -51,7 +51,7 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p class="adm-empty">None.</p>
+    <p class="adm-empty">No database groups or other grants.</p>
     {% endif %}
     <form class="adm-inline-form" method="POST" action="/ui/admin/membership/add">
       {{ csrfInput }}
