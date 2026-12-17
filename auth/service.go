@@ -849,6 +849,23 @@ func normalizeGroup(group string) (string, error) {
 // becomes one row rather than two, only one of which anyone holds.
 func NormalizeGroup(group string) (string, error) { return normalizeGroup(group) }
 
+// NormalizeExternalGroup is NormalizeGroup for the name of a group that a
+// backend holds, as permission implications use. A directory may call a group
+// "Domain Users", so spaces inside the name are accepted and kept. Memberships
+// in the database still follow NormalizeGroup, so a name with a space can only
+// ever refer to a backend's group.
+func NormalizeExternalGroup(group string) (string, error) {
+	name := strings.ToUpper(strings.TrimSpace(group))
+	if strings.ContainsAny(name, "\t\r\n") {
+		return "", errors.New("auth: group name may not contain tabs or line breaks")
+	}
+	// Everything else is the database's rule.
+	if _, err := normalizeGroup(strings.ReplaceAll(name, " ", "_")); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
 // dbMechanism is the default Mechanism and TokenMechanism, backed by the
 // accounts table.
 type dbMechanism struct {

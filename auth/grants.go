@@ -24,12 +24,12 @@ const groupGrantTTL = time.Minute
 
 // GrantGroupPermission records that holding group satisfies perm.
 //
-// Both halves are validated before anything is written: the group through the
-// same normalization memberships use, the permission through ParsePerm. A
+// Both halves are validated before anything is written: the group through
+// NormalizeExternalGroup, the permission through ParsePerm. A
 // mis-typed implication is worse than a missing one, because it looks
 // configured and silently matches nothing.
 func (s *Service) GrantGroupPermission(ctx context.Context, group, perm string) error {
-	name, err := normalizeGroup(group)
+	name, err := NormalizeExternalGroup(group)
 	if err != nil {
 		return err
 	}
@@ -48,7 +48,7 @@ func (s *Service) GrantGroupPermission(ctx context.Context, group, perm string) 
 // there is not an error, for the same reason revoking an unheld group is not:
 // the intent is already satisfied.
 func (s *Service) RevokeGroupPermission(ctx context.Context, group, perm string) error {
-	name, err := normalizeGroup(group)
+	name, err := NormalizeExternalGroup(group)
 	if err != nil {
 		return err
 	}

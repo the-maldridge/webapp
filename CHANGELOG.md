@@ -179,6 +179,10 @@ the old and new signatures.
   `authware.GroupLister`, and says what holds each one.
   `Service.ListBackendGroups` returns the same.
 
+- A backend's group with a space in its name, such as `Domain Users`, can be
+  given permissions. `auth.NormalizeExternalGroup` is the rule; database
+  memberships still follow `auth.NormalizeGroup` and refuse the space.
+
 - The users page lists every identity that can authenticate: database accounts
   and the users of every backend that implements `authware.UserLister`, with
   what accepts each one. Backends that cannot list are named on the page.

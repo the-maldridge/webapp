@@ -938,7 +938,9 @@ could use it is a confusing denial, while a route guard's job remains to be the 
 
 Two smaller pieces belong to the same design. `NormalizeGroup` is the exported canonical form of a
 group name, so an administrative screen and the store cannot drift on what `potd:resolve` becomes.
-And `NewPrincipal(ctx, identity)` creates an identity with no password at all — a principal that
+`NormalizeExternalGroup` is its counterpart for implications, which also name groups that only a
+backend holds: it keeps the spaces in a directory's `Domain Users`, which a database membership may
+not have. And `NewPrincipal(ctx, identity)` creates an identity with no password at all — a principal that
 can hold memberships and be issued bearer tokens, and that cannot sign in with a password because
 there is none to check. Automation that needs an identity should start there rather than with a
 password nobody will ever rotate.

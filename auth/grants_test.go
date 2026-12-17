@@ -132,7 +132,7 @@ func TestGroupPermissionValidation(t *testing.T) {
 
 	bad := []struct{ group, perm string }{
 		{"", "potd:resolve"},
-		{"has space", "potd:resolve"},
+		{"has\ttab", "potd:resolve"},
 		{"POTD-OPERATORS", "nocolon"},
 		{"POTD-OPERATORS", "potd:"},
 		{"POTD-OPERATORS", "a:b:c"},
@@ -339,7 +339,7 @@ func TestNewPrincipalCannotSignInByPassword(t *testing.T) {
 	if _, err := svc.NewPrincipal(ctx, "terraform"); err == nil {
 		t.Error("creating the same principal twice should fail")
 	}
-	for _, bad := range []string{"", "  ", "has space"} {
+	for _, bad := range []string{"", "  ", "has\ttab"} {
 		if _, err := svc.NewPrincipal(ctx, bad); err == nil {
 			t.Errorf("NewPrincipal(%q) should fail", bad)
 		}

@@ -224,7 +224,7 @@ func (m *module) apiAddImplication(w http.ResponseWriter, r *http.Request, svc *
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	group, err := auth.NormalizeGroup(body.Group)
+	group, err := auth.NormalizeExternalGroup(body.Group)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -263,7 +263,7 @@ func (m *module) apiRemoveImplication(w http.ResponseWriter, r *http.Request, sv
 		writeError(w, http.StatusBadRequest, "group and perm are both required")
 		return
 	}
-	canonGroup, err := auth.NormalizeGroup(group)
+	canonGroup, err := auth.NormalizeExternalGroup(group)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

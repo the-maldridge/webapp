@@ -713,13 +713,10 @@ func TestUIGroupsIncludesBackendGroups(t *testing.T) {
 	signInRoot(t, a)
 
 	page := jsonString(t, a.Get("/ui/admin/groups"))
-	for _, want := range []string{`href="/ui/admin/group?name=OPS"`, "listing", "DOMAIN USERS", "cannot be given permissions"} {
+	for _, want := range []string{`href="/ui/admin/group?name=OPS"`, "listing", `href="/ui/admin/group?name=DOMAIN+USERS"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("groups page lacks %q:\n%s", want, page)
 		}
-	}
-	if strings.Contains(page, "name=DOMAIN") {
-		t.Error("a name that cannot be a group is linked")
 	}
 }
 
@@ -761,5 +758,33 @@ func TestUIUsersShowsEveryAccount(t *testing.T) {
 	}
 	if page := jsonString(t, a.Get("/ui/admin/users")); !strings.Contains(page, "identity=bot249") {
 		t.Error("an account beyond the first 200 is missing")
+	}
+}
+
+// A directory's group may have a space in its name. It can be given
+// permissions, and still cannot be given database members.
+func TestUIMapsASpacedBackendGroup(t *testing.T) {
+	a := webapptest.NewApp(t, webapp.WithModule(adminui.Info))
+	a.InstallAuth(auth.WithMechanism(listingMech{}))
+	signInRoot(t, a)
+
+	saved := a.PostFormValues("/ui/admin/group/permissions",
+		url.Values{"group": {"Domain Users"}, "permissions": {"CORE:ADMIN"}})
+	saved.Body.Close()
+	if saved.StatusCode != http.StatusSeeOther {
+		t.Fatalf("saving the mapping = %d", saved.StatusCode)
+	}
+	held, err := a.Auth.EffectiveGroups(context.Background(), "nobody", map[string]struct{}{"Domain Users": {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := held["CORE:ADMIN"]; !ok {
+		t.Errorf("the mapping does not apply to the backend's group: %v", held)
+	}
+	if page := jsonString(t, a.Get("/ui/admin/group?name=Domain+Users")); !strings.Contains(page, `value="CORE:ADMIN" checked`) {
+		t.Errorf("the group page does not show the mapping:\n%s", page)
+	}
+	if err := a.Auth.Grant(context.Background(), "root", "Domain Users"); err == nil {
+		t.Error("a database membership was accepted for a name with a space")
 	}
 }

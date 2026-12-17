@@ -256,7 +256,7 @@ func (m *module) uiGroups(w http.ResponseWriter, r *http.Request, svc *auth.Serv
 	var groups []string
 	var rows []groupRow
 	for _, name := range slices.Sorted(maps.Keys(sources)) {
-		canonical, err := auth.NormalizeGroup(name)
+		canonical, err := auth.NormalizeExternalGroup(name)
 		usable := err == nil && canonical == name
 		if usable {
 			groups = append(groups, name)
@@ -285,7 +285,7 @@ func groupImplications(r *http.Request, svc *auth.Service, group string) (map[st
 // uiGroup shows what a group implies and who is in it. A group with neither is
 // shown empty, which is how a new one is made.
 func (m *module) uiGroup(w http.ResponseWriter, r *http.Request, svc *auth.Service) {
-	group, err := auth.NormalizeGroup(r.URL.Query().Get("name"))
+	group, err := auth.NormalizeExternalGroup(r.URL.Query().Get("name"))
 	if err != nil {
 		m.redirect(r, w, "/ui/admin/groups", auth.FlashError, "Not a usable group name: "+err.Error())
 		return
@@ -295,10 +295,13 @@ func (m *module) uiGroup(w http.ResponseWriter, r *http.Request, svc *auth.Servi
 		m.app.Fail(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	members, err := svc.GroupMembers(r.Context(), group)
-	if err != nil {
-		m.app.Fail(w, r, http.StatusInternalServerError, err)
-		return
+	// A name the database cannot hold has no members there to list.
+	var members []string
+	if _, err := auth.NormalizeGroup(group); err == nil {
+		if members, err = svc.GroupMembers(r.Context(), group); err != nil {
+			m.app.Fail(w, r, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	// A group whose own name is a permission satisfies it by name.
 	implied := map[string][]string{}
@@ -315,7 +318,7 @@ func (m *module) uiGroup(w http.ResponseWriter, r *http.Request, svc *auth.Servi
 
 // uiSaveGroup makes a group's implications match the ticked boxes.
 func (m *module) uiSaveGroup(w http.ResponseWriter, r *http.Request, svc *auth.Service) {
-	group, err := auth.NormalizeGroup(r.PostFormValue("group"))
+	group, err := auth.NormalizeExternalGroup(r.PostFormValue("group"))
 	if err != nil {
 		m.app.Fail(w, r, http.StatusBadRequest, err)
 		return
@@ -443,7 +446,7 @@ func (m *module) uiRemoveImplication(w http.ResponseWriter, r *http.Request, svc
 		m.app.Fail(w, r, http.StatusBadRequest, err)
 		return
 	}
-	group, err = auth.NormalizeGroup(group)
+	group, err = auth.NormalizeExternalGroup(group)
 	if err != nil {
 		m.app.Fail(w, r, http.StatusBadRequest, err)
 		return

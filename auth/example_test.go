@@ -432,6 +432,20 @@ func ExampleService_EffectiveGroups() {
 	fmt.Println(len(held))
 }
 
+// A directory's group may have a space in its name, which a database group may
+// not.
+func ExampleNormalizeExternalGroup() {
+	name, err := auth.NormalizeExternalGroup(" Domain Users ")
+	fmt.Println(name, err)
+
+	_, err = auth.NormalizeGroup("Domain Users")
+	fmt.Println(err)
+
+	// Output:
+	// DOMAIN USERS <nil>
+	// auth: group name may not contain whitespace
+}
+
 // The listing calls are what an access control page is drawn from. A principal
 // is an identity with no password, such as a machine that only holds tokens.
 func ExampleService_ListGroups() {

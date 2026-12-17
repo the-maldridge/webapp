@@ -89,7 +89,7 @@ func (directory) UserGroups(_ context.Context, identity string) (map[string]stru
 }
 
 func (directory) ListGroups(context.Context, authware.ListQuery) ([]string, bool, error) {
-	return []string{"fromfile", "two words", "staff"}, true, nil
+	return []string{"fromfile", "two words", "bad\tname", "staff"}, true, nil
 }
 
 func (directory) ListUsers(context.Context, authware.ListQuery) ([]string, bool, error) {
