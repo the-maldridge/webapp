@@ -2,6 +2,10 @@ module github.com/the-maldridge/webapp
 
 go 1.26.0
 
+// Published without the backend listings on the access control pages, and with
+// authware v0.1.7. Its tag was removed; use v0.0.5.
+retract v0.0.4
+
 require (
 	github.com/flosch/pongo2/v6 v6.1.0
 	github.com/go-chi/chi/v5 v5.3.2

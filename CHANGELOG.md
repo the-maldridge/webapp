@@ -11,7 +11,12 @@ the old and new signatures.
 
 ## Unreleased
 
-## v0.0.4 - 2026-12-17
+## v0.0.5 - 2026-12-17
+
+v0.0.4 is retracted. Its tag was removed shortly after it was published, and
+this release replaces it. `authware` v0.1.8 is now required, which stops the
+LDAP backend panicking on a group value that is not a DN, and has the netauth
+backend report an unknown entity as unauthenticated.
 
 ### Added
 
