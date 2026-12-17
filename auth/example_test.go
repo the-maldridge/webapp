@@ -458,6 +458,11 @@ func ExampleService_ListGroups() {
 	}
 	fmt.Println(groups, members)
 
+	// The groups held by backends that can enumerate them.
+	for _, l := range svc.ListBackendGroups(ctx) {
+		fmt.Println(l.Mechanism, l.Groups, l.Truncated, l.Err)
+	}
+
 	// What the other backends report, for display beside the database's own.
 	for _, b := range svc.BackendGroups(ctx, "alice") {
 		fmt.Println(b.Mechanism, b.Groups, b.Err)

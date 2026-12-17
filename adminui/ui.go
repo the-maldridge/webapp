@@ -2,8 +2,10 @@ package adminui
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -164,14 +166,57 @@ func (m *module) uiSaveUser(w http.ResponseWriter, r *http.Request, svc *auth.Se
 	m.redirect(r, w, back, auth.FlashSuccess, "Permissions saved.")
 }
 
-// uiGroups lists the groups the database knows about.
+// groupRow is one group on the groups page.
+type groupRow struct {
+	Name string
+
+	// Sources names what holds the group: "database" or a mechanism.
+	Sources []string
+
+	// Usable is false for a name that cannot be given permissions or members.
+	Usable bool
+}
+
+// uiGroups lists the groups held by the database and by every backend that can
+// enumerate its own.
 func (m *module) uiGroups(w http.ResponseWriter, r *http.Request, svc *auth.Service) {
-	groups, err := svc.ListGroups(r.Context())
+	stored, err := svc.ListGroups(r.Context())
 	if err != nil {
 		m.app.Fail(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	m.app.View(w, r, "@adminui/groups.p2", webapp.Context{"groups": groups})
+	sources := map[string][]string{}
+	for _, name := range stored {
+		sources[name] = []string{"database"}
+	}
+	var unread, truncated []string
+	for _, list := range svc.ListBackendGroups(r.Context()) {
+		if list.Err != nil {
+			unread = append(unread, list.Mechanism)
+		}
+		if list.Truncated {
+			truncated = append(truncated, list.Mechanism)
+		}
+		for _, name := range list.Groups {
+			sources[name] = append(sources[name], list.Mechanism)
+		}
+	}
+
+	// "groups" stays a list of linkable names, which is what a replacement
+	// template written against it expects; "rows" carries the rest.
+	var groups []string
+	var rows []groupRow
+	for _, name := range slices.Sorted(maps.Keys(sources)) {
+		canonical, err := auth.NormalizeGroup(name)
+		usable := err == nil && canonical == name
+		if usable {
+			groups = append(groups, name)
+		}
+		rows = append(rows, groupRow{Name: name, Sources: sources[name], Usable: usable})
+	}
+	m.app.View(w, r, "@adminui/groups.p2", webapp.Context{
+		"groups": groups, "rows": rows, "unread": unread, "truncated": truncated,
+	})
 }
 
 // groupImplications returns the permissions a group implies.

@@ -14,7 +14,7 @@ import (
 // implication, so this is the union of both. Memberships spelled MODULE:GRANT
 // are direct permission grants rather than groups and are left out unless they
 // also carry an implication. Groups held only in a mechanism's backend, such as
-// an .htgroup file, are not listed.
+// an .htgroup file, are not listed; see ListBackendGroups.
 func (s *Service) ListGroups(ctx context.Context) ([]string, error) {
 	members, err := db.G[Group](s.store.d).Find(ctx)
 	if err != nil {

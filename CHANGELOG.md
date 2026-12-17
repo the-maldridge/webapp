@@ -175,6 +175,10 @@ the old and new signatures.
   `adminui/adminuitest.Check` tests that a theme's replacements still carry
   everything the default pages do.
 
+- The groups page also lists the groups of every backend that implements
+  `authware.GroupLister`, and says what holds each one.
+  `Service.ListBackendGroups` returns the same.
+
 - `Service.BackendGroups` reports the groups each non-database mechanism holds
   for an identity, for display.
 

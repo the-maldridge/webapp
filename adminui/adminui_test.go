@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/the-maldridge/authware"
+
 	"github.com/the-maldridge/webapp"
 	"github.com/the-maldridge/webapp/adminui"
 	"github.com/the-maldridge/webapp/auth"
@@ -681,5 +683,51 @@ func TestUnreadableBackendIsReported(t *testing.T) {
 	page := jsonString(t, a.Get("/ui/admin/user?identity=ada"))
 	if !strings.Contains(page, "Could not read groups from htpasswd") {
 		t.Errorf("a partial answer looks complete:\n%s", page)
+	}
+}
+
+// listingMech is a backend that can enumerate its groups.
+type listingMech struct{ err error }
+
+func (listingMech) Name() string { return "listing" }
+
+func (listingMech) AuthUserPassword(context.Context, string, string) error {
+	return auth.ErrUnknownAccount
+}
+
+func (listingMech) UserGroups(context.Context, string) (map[string]struct{}, error) {
+	return nil, nil
+}
+
+func (m listingMech) ListGroups(context.Context, authware.ListQuery) ([]string, bool, error) {
+	if m.err != nil {
+		return nil, false, m.err
+	}
+	return []string{"ops", "Domain Users"}, false, nil
+}
+
+func TestUIGroupsIncludesBackendGroups(t *testing.T) {
+	a := webapptest.NewApp(t, webapp.WithModule(adminui.Info))
+	a.InstallAuth(auth.WithMechanism(listingMech{}))
+	signInRoot(t, a)
+
+	page := jsonString(t, a.Get("/ui/admin/groups"))
+	for _, want := range []string{`href="/ui/admin/group?name=OPS"`, "listing", "DOMAIN USERS", "cannot be given permissions"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("groups page lacks %q:\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, "name=DOMAIN") {
+		t.Error("a name that cannot be a group is linked")
+	}
+}
+
+func TestUIGroupsSurvivesAnUnreadableBackend(t *testing.T) {
+	a := webapptest.NewApp(t, webapp.WithModule(adminui.Info))
+	a.InstallAuth(auth.WithMechanism(listingMech{err: errors.New("down")}))
+	signInRoot(t, a)
+
+	if page := jsonString(t, a.Get("/ui/admin/groups")); !strings.Contains(page, "Could not read groups from listing") {
+		t.Errorf("the page does not say the backend could not be read:\n%s", page)
 	}
 }

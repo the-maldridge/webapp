@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/the-maldridge/authware"
+
 	"github.com/the-maldridge/webapp"
 	"github.com/the-maldridge/webapp/adminui"
 	"github.com/the-maldridge/webapp/auth"
@@ -86,6 +88,23 @@ func (directory) UserGroups(_ context.Context, identity string) (map[string]stru
 	return nil, nil
 }
 
+func (directory) ListGroups(context.Context, authware.ListQuery) ([]string, bool, error) {
+	return []string{"fromfile", "two words", "staff"}, true, nil
+}
+
+// unlistable is a backend whose groups cannot be read.
+type unlistable struct{ directory }
+
+func (unlistable) Name() string { return "unlistable" }
+
+func (unlistable) UserGroups(context.Context, string) (map[string]struct{}, error) {
+	return nil, nil
+}
+
+func (unlistable) ListGroups(context.Context, authware.ListQuery) ([]string, bool, error) {
+	return nil, false, io.ErrUnexpectedEOF
+}
+
 func render(t *testing.T, theme string) []rendered {
 	t.Helper()
 
@@ -95,7 +114,7 @@ func render(t *testing.T, theme string) []rendered {
 		Permissions: []auth.Perm{auth.P("probe", "read"), auth.P("probe", "write")},
 	}
 	a := webapptest.NewApp(t, webapp.WithModule(adminui.Info), webapp.WithModule(probe), webapp.WithTheme(theme))
-	a.InstallAuth(auth.WithMechanism(directory{}))
+	a.InstallAuth(auth.WithMechanism(directory{}), auth.WithMechanism(unlistable{}))
 
 	ctx := context.Background()
 	check := func(err error) {
@@ -148,7 +167,8 @@ var (
 // facts are the things a page tells the reader that no control carries.
 var facts = []string{
 	"via STAFF", "FROMFILE", "LEGACY:THING", "Could not read groups", "Copy it now",
-	"Remove STAFF", "nobody",
+	"Remove STAFF", "nobody", "TWO WORDS", "cannot be given permissions",
+	"database, directory", "more groups than are shown",
 }
 
 // contents reduces a page to what a browser can do with it: each form's

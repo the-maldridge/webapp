@@ -10,12 +10,25 @@
 <div class="adm">
   <h1 class="adm-heading">Access control</h1>
 
-  {% if groups %}
+  {% for name in unread %}
+  <p class="adm-note">Could not read groups from {{ name }}.</p>
+  {% endfor %}
+  {% for name in truncated %}
+  <p class="adm-note">{{ name }} holds more groups than are shown.</p>
+  {% endfor %}
+
+  {% if rows %}
   <table class="adm-table">
-    <thead><tr><th>Group</th></tr></thead>
+    <thead><tr><th>Group</th><th>Held by</th></tr></thead>
     <tbody>
-      {% for name in groups %}
-      <tr><td><a class="adm-mono" href="/ui/admin/group?name={{ name|urlencode }}">{{ name }}</a></td></tr>
+      {% for row in rows %}
+      <tr>
+        <td>
+          {%- if row.Usable %}<a class="adm-mono" href="/ui/admin/group?name={{ row.Name|urlencode }}">{{ row.Name }}</a>
+          {%- else %}<span class="adm-mono">{{ row.Name }}</span> (cannot be given permissions)
+          {%- endif %}</td>
+        <td>{{ row.Sources|join:", " }}</td>
+      </tr>
       {% endfor %}
     </tbody>
   </table>
