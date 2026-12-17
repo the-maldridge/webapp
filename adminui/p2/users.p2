@@ -19,20 +19,30 @@
     </div>
   </form>
 
+  {% for name in unread %}
+  <p class="adm-note">Could not read users from {{ name }}.</p>
+  {% endfor %}
+  {% for name in truncated %}
+  <p class="adm-note">{{ name }} holds more users than are shown.</p>
+  {% endfor %}
+  {% if unlisted %}
+  <p class="adm-note">Not every user is shown: {{ unlisted }} cannot list its users.</p>
+  {% endif %}
+
   {% if accounts %}
   <table class="adm-table">
-    <thead><tr><th>Identity</th><th>Type</th></tr></thead>
+    <thead><tr><th>Identity</th><th>Signs in with</th></tr></thead>
     <tbody>
       {% for acct in accounts %}
       <tr{% if acct.Disabled %} class="adm-row--inactive"{% endif %}>
         <td><a href="/ui/admin/user?identity={{ acct.Identity|urlencode }}">{{ acct.Identity }}</a></td>
-        <td>{% if acct.Principal %}Principal{% else %}Password{% endif %}{% if acct.Disabled %} <span class="adm-tag">disabled</span>{% endif %}</td>
+        <td>{% if acct.Principal %}Tokens only{% else %}{{ acct.Sources|join:", " }}{% endif %}{% if acct.Disabled %} <span class="adm-tag">database account disabled</span>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   {% else %}
-  <p class="adm-empty">No accounts yet.</p>
+  <p class="adm-empty">No users yet.</p>
   {% endif %}
 
   <section class="adm-section">

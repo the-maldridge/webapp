@@ -92,7 +92,24 @@ func (directory) ListGroups(context.Context, authware.ListQuery) ([]string, bool
 	return []string{"fromfile", "two words", "staff"}, true, nil
 }
 
-// unlistable is a backend whose groups cannot be read.
+func (directory) ListUsers(context.Context, authware.ListQuery) ([]string, bool, error) {
+	return []string{"ada", "linus"}, true, nil
+}
+
+// opaque is a backend that cannot list anything.
+type opaque struct{}
+
+func (opaque) Name() string { return "opaque" }
+
+func (opaque) AuthUserPassword(context.Context, string, string) error {
+	return auth.ErrUnknownAccount
+}
+
+func (opaque) UserGroups(context.Context, string) (map[string]struct{}, error) {
+	return nil, nil
+}
+
+// unlistable is a backend whose listings cannot be read.
 type unlistable struct{ directory }
 
 func (unlistable) Name() string { return "unlistable" }
@@ -105,6 +122,10 @@ func (unlistable) ListGroups(context.Context, authware.ListQuery) ([]string, boo
 	return nil, false, io.ErrUnexpectedEOF
 }
 
+func (unlistable) ListUsers(context.Context, authware.ListQuery) ([]string, bool, error) {
+	return nil, false, io.ErrUnexpectedEOF
+}
+
 func render(t *testing.T, theme string) []rendered {
 	t.Helper()
 
@@ -114,7 +135,7 @@ func render(t *testing.T, theme string) []rendered {
 		Permissions: []auth.Perm{auth.P("probe", "read"), auth.P("probe", "write")},
 	}
 	a := webapptest.NewApp(t, webapp.WithModule(adminui.Info), webapp.WithModule(probe), webapp.WithTheme(theme))
-	a.InstallAuth(auth.WithMechanism(directory{}), auth.WithMechanism(unlistable{}))
+	a.InstallAuth(auth.WithMechanism(directory{}), auth.WithMechanism(unlistable{}), auth.WithMechanism(opaque{}))
 
 	ctx := context.Background()
 	check := func(err error) {
@@ -126,9 +147,13 @@ func render(t *testing.T, theme string) []rendered {
 	a.Account("root", password, auth.CoreAdmin().String())
 	a.Account("ada", password, "staff", "probe:read", "legacy:thing")
 	a.Account("grace", password)
+	a.Account("gone", password)
+	check(a.Auth.SetDisabled(ctx, "gone", true))
+	_, err := a.Auth.NewPrincipal(ctx, "robot")
+	check(err)
 	check(a.Auth.GrantGroupPermission(ctx, "staff", "probe:write"))
 	check(a.Auth.GrantGroupPermission(ctx, "staff", "old:grant"))
-	_, err := a.Auth.NewToken(ctx, "ada", "ci", time.Hour)
+	_, err = a.Auth.NewToken(ctx, "ada", "ci", time.Hour)
 	check(err)
 	a.SignIn("root", auth.CoreAdmin().String())
 
@@ -168,7 +193,9 @@ var (
 var facts = []string{
 	"via STAFF", "FROMFILE", "LEGACY:THING", "Could not read groups", "Copy it now",
 	"Remove STAFF", "nobody", "TWO WORDS", "cannot be given permissions",
-	"database, directory", "more groups than are shown",
+	"more groups than are shown",
+	"linus", "Could not read users", "more users than are shown", "cannot list its",
+	"database, directory", "Tokens only", "account disabled",
 }
 
 // contents reduces a page to what a browser can do with it: each form's

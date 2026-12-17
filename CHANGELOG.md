@@ -179,6 +179,11 @@ the old and new signatures.
   `authware.GroupLister`, and says what holds each one.
   `Service.ListBackendGroups` returns the same.
 
+- The users page lists every identity that can authenticate: database accounts
+  and the users of every backend that implements `authware.UserLister`, with
+  what accepts each one. Backends that cannot list are named on the page.
+  `Service.ListBackendUsers` returns the same.
+
 - `Service.BackendGroups` reports the groups each non-database mechanism holds
   for an identity, for display.
 

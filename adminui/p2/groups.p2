@@ -16,6 +16,9 @@
   {% for name in truncated %}
   <p class="adm-note">{{ name }} holds more groups than are shown.</p>
   {% endfor %}
+  {% if unlisted %}
+  <p class="adm-note">Not every group is shown: {{ unlisted }} cannot list its groups.</p>
+  {% endif %}
 
   {% if rows %}
   <table class="adm-table">

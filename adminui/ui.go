@@ -15,29 +15,83 @@ import (
 	"github.com/the-maldridge/webapp/auth"
 )
 
-// accountsPage is how many accounts the user list shows. The lookup box above
-// the list reaches the rest by name.
+// accountsPage is how many accounts are read from the database at a time.
 const accountsPage = 200
 
-// accountRow is one account in the user list.
+// accountRow is one identity in the user list.
 type accountRow struct {
-	Identity  string
+	Identity string
+
+	// Sources names what accepts a credential for the identity: "database"
+	// for a local password, or a mechanism that lists it.
+	Sources []string
+
+	// Principal is an account nothing accepts a password for.
 	Principal bool
-	Disabled  bool
+
+	// Disabled is the database account's flag. It does not reach a backend.
+	Disabled bool
 }
 
-// uiUsers lists accounts.
+// backendNotes is what a list built from several backends has to admit.
+type backendNotes struct{ unread, truncated, unlisted []string }
+
+func (n *backendNotes) add(l auth.BackendListing) {
+	switch {
+	case l.Err != nil:
+		n.unread = append(n.unread, l.Mechanism)
+	case l.Unsupported:
+		n.unlisted = append(n.unlisted, l.Mechanism)
+	case l.Truncated:
+		n.truncated = append(n.truncated, l.Mechanism)
+	}
+}
+
+func (n *backendNotes) into(c webapp.Context) webapp.Context {
+	c["unread"], c["truncated"] = n.unread, n.truncated
+	c["unlisted"] = strings.Join(n.unlisted, ", ")
+	return c
+}
+
+// uiUsers lists every identity: the database's accounts, and the users of
+// every backend that can enumerate its own.
 func (m *module) uiUsers(w http.ResponseWriter, r *http.Request, svc *auth.Service) {
-	accounts, err := svc.Accounts(r.Context(), accountsPage, 0)
-	if err != nil {
-		m.app.Fail(w, r, http.StatusInternalServerError, err)
-		return
+	passwords := slices.Contains(svc.Mechanisms(), "database")
+	found := map[string]*accountRow{}
+	for offset := 0; ; offset += accountsPage {
+		accounts, err := svc.Accounts(r.Context(), accountsPage, offset)
+		if err != nil {
+			m.app.Fail(w, r, http.StatusInternalServerError, err)
+			return
+		}
+		for _, a := range accounts {
+			row := &accountRow{Identity: a.Identity, Disabled: a.Disabled}
+			if passwords && a.PasswordHash != "" {
+				row.Sources = []string{"database"}
+			}
+			found[a.Identity] = row
+		}
+		if len(accounts) < accountsPage {
+			break
+		}
 	}
-	rows := make([]accountRow, 0, len(accounts))
-	for _, a := range accounts {
-		rows = append(rows, accountRow{Identity: a.Identity, Principal: a.PasswordHash == "", Disabled: a.Disabled})
+	var notes backendNotes
+	for _, list := range svc.ListBackendUsers(r.Context()) {
+		notes.add(list)
+		for _, identity := range list.Names {
+			if found[identity] == nil {
+				found[identity] = &accountRow{Identity: identity}
+			}
+			found[identity].Sources = append(found[identity].Sources, list.Mechanism)
+		}
 	}
-	m.app.View(w, r, "@adminui/users.p2", webapp.Context{"accounts": rows})
+	rows := make([]accountRow, 0, len(found))
+	for _, identity := range slices.Sorted(maps.Keys(found)) {
+		row := *found[identity]
+		row.Principal = len(row.Sources) == 0
+		rows = append(rows, row)
+	}
+	m.app.View(w, r, "@adminui/users.p2", notes.into(webapp.Context{"accounts": rows}))
 }
 
 // userAccess is what one identity holds, split the way the page shows it.
@@ -189,15 +243,10 @@ func (m *module) uiGroups(w http.ResponseWriter, r *http.Request, svc *auth.Serv
 	for _, name := range stored {
 		sources[name] = []string{"database"}
 	}
-	var unread, truncated []string
+	var notes backendNotes
 	for _, list := range svc.ListBackendGroups(r.Context()) {
-		if list.Err != nil {
-			unread = append(unread, list.Mechanism)
-		}
-		if list.Truncated {
-			truncated = append(truncated, list.Mechanism)
-		}
-		for _, name := range list.Groups {
+		notes.add(list)
+		for _, name := range list.Names {
 			sources[name] = append(sources[name], list.Mechanism)
 		}
 	}
@@ -214,9 +263,8 @@ func (m *module) uiGroups(w http.ResponseWriter, r *http.Request, svc *auth.Serv
 		}
 		rows = append(rows, groupRow{Name: name, Sources: sources[name], Usable: usable})
 	}
-	m.app.View(w, r, "@adminui/groups.p2", webapp.Context{
-		"groups": groups, "rows": rows, "unread": unread, "truncated": truncated,
-	})
+	m.app.View(w, r, "@adminui/groups.p2",
+		notes.into(webapp.Context{"groups": groups, "rows": rows}))
 }
 
 // groupImplications returns the permissions a group implies.

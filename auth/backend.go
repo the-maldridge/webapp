@@ -53,51 +53,107 @@ func (s *Service) BackendGroups(ctx context.Context, identity string) []BackendG
 	return out
 }
 
-// backendListLimit is the most group names taken from one mechanism.
+// backendListLimit is the most names taken from one mechanism.
 const backendListLimit = 5000
 
-// BackendGroupList is the groups one mechanism outside the database holds.
-type BackendGroupList struct {
+// BackendListing is the users or groups one mechanism outside the database
+// holds.
+type BackendListing struct {
 	// Mechanism is the mechanism's name.
 	Mechanism string
 
-	// Groups is upper-cased, sorted, and without repeats. A name here is not
-	// necessarily one NormalizeGroup accepts: a directory may hold a group
-	// whose name contains a space, which cannot be given permissions.
-	Groups []string
+	// Names is normalized the way the framework compares it (users
+	// lower-cased, groups upper-cased), sorted, and without repeats. A group
+	// name here is not necessarily one NormalizeGroup accepts: a directory
+	// may hold a name with a space in it, which cannot be given permissions.
+	Names []string
 
-	// Truncated reports that the mechanism holds more groups than these.
+	// Truncated reports that the mechanism holds more than these.
 	Truncated bool
+
+	// Unsupported reports that the mechanism cannot enumerate, so there may
+	// be names nothing here shows.
+	Unsupported bool
 
 	// Err records that the mechanism could not be asked.
 	Err error
 }
 
-// ListBackendGroups asks every password mechanism other than the database that
-// implements authware.GroupLister for the groups it holds, for administrative
-// display. Mechanisms that cannot enumerate are left out.
-func (s *Service) ListBackendGroups(ctx context.Context) []BackendGroupList {
-	var out []BackendGroupList
+// ListBackendUsers asks every mechanism other than the database (password,
+// token, and certificate) for the users it holds, for administrative display.
+// One that does not implement authware.UserLister is reported as Unsupported.
+func (s *Service) ListBackendUsers(ctx context.Context) []BackendListing {
+	var all []named
 	for _, m := range s.mechanisms {
-		lister, ok := m.(authware.GroupLister)
-		if _, database := m.(*dbMechanism); database || !ok {
+		all = append(all, m)
+	}
+	for _, m := range s.tokenMechanisms {
+		all = append(all, m)
+	}
+	for _, m := range s.certMechanisms {
+		all = append(all, m)
+	}
+	return s.listBackends(ctx, "users", all, normalizeIdentity, func(m named) listFunc {
+		if l, ok := m.(authware.UserLister); ok {
+			return l.ListUsers
+		}
+		return nil
+	})
+}
+
+// ListBackendGroups is ListBackendUsers for groups, asking the password
+// mechanisms for authware.GroupLister.
+func (s *Service) ListBackendGroups(ctx context.Context) []BackendListing {
+	var all []named
+	for _, m := range s.mechanisms {
+		all = append(all, m)
+	}
+	upper := func(name string) string { return strings.ToUpper(strings.TrimSpace(name)) }
+	return s.listBackends(ctx, "groups", all, upper, func(m named) listFunc {
+		if l, ok := m.(authware.GroupLister); ok {
+			return l.ListGroups
+		}
+		return nil
+	})
+}
+
+// named is what every kind of mechanism has.
+type named interface{ Name() string }
+
+// listFunc is the shape of both of authware's listing methods.
+type listFunc func(context.Context, authware.ListQuery) ([]string, bool, error)
+
+// listBackends lists from each mechanism once, however many chains it is in.
+func (s *Service) listBackends(ctx context.Context, what string, mechanisms []named,
+	normalize func(string) string, lister func(named) listFunc,
+) []BackendListing {
+	var out []BackendListing
+	seen := map[string]bool{}
+	for _, m := range mechanisms {
+		if _, database := m.(*dbMechanism); database || seen[m.Name()] {
 			continue
 		}
-		names, truncated, err := lister.ListGroups(ctx, authware.ListQuery{Limit: backendListLimit})
+		seen[m.Name()] = true
+		list := lister(m)
+		if list == nil {
+			out = append(out, BackendListing{Mechanism: m.Name(), Unsupported: true})
+			continue
+		}
+		found, truncated, err := list(ctx, authware.ListQuery{Limit: backendListLimit})
 		if err != nil {
-			s.logger.WarnContext(ctx, "auth: could not list backend groups",
+			s.logger.WarnContext(ctx, "auth: could not list backend "+what,
 				"mechanism", m.Name(), "error", err)
-			out = append(out, BackendGroupList{Mechanism: m.Name(), Err: err})
+			out = append(out, BackendListing{Mechanism: m.Name(), Err: err})
 			continue
 		}
-		groups := make([]string, 0, len(names))
-		for _, name := range names {
-			if name = strings.ToUpper(strings.TrimSpace(name)); name != "" {
-				groups = append(groups, name)
+		names := make([]string, 0, len(found))
+		for _, name := range found {
+			if name = normalize(name); name != "" {
+				names = append(names, name)
 			}
 		}
-		slices.Sort(groups)
-		out = append(out, BackendGroupList{Mechanism: m.Name(), Groups: slices.Compact(groups), Truncated: truncated})
+		slices.Sort(names)
+		out = append(out, BackendListing{Mechanism: m.Name(), Names: slices.Compact(names), Truncated: truncated})
 	}
 	return out
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -729,5 +730,36 @@ func TestUIGroupsSurvivesAnUnreadableBackend(t *testing.T) {
 
 	if page := jsonString(t, a.Get("/ui/admin/groups")); !strings.Contains(page, "Could not read groups from listing") {
 		t.Errorf("the page does not say the backend could not be read:\n%s", page)
+	}
+}
+
+func (listingMech) ListUsers(context.Context, authware.ListQuery) ([]string, bool, error) {
+	return []string{"Zed", "root"}, false, nil
+}
+
+func TestUIUsersIncludesBackendUsers(t *testing.T) {
+	a := webapptest.NewApp(t, webapp.WithModule(adminui.Info))
+	a.InstallAuth(auth.WithMechanism(listingMech{}))
+	signInRoot(t, a)
+
+	page := jsonString(t, a.Get("/ui/admin/users"))
+	for _, want := range []string{`href="/ui/admin/user?identity=zed"`, "database, listing"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("users page lacks %q:\n%s", want, page)
+		}
+	}
+}
+
+// The page is the whole list, not the first page of the database's.
+func TestUIUsersShowsEveryAccount(t *testing.T) {
+	a := newAdminApp(t)
+	signInRoot(t, a)
+	for i := range 250 {
+		if _, err := a.Auth.NewPrincipal(context.Background(), fmt.Sprintf("bot%03d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if page := jsonString(t, a.Get("/ui/admin/users")); !strings.Contains(page, "identity=bot249") {
+		t.Error("an account beyond the first 200 is missing")
 	}
 }
