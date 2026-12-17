@@ -268,3 +268,6 @@
   font-size: 0.75rem;
   opacity: 0.7;
 }
+
+/* Some frameworks stretch every submit button to the width of its form. */
+.adm .adm-button { width: auto; }
