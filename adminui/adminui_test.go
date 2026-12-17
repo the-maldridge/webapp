@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/the-maldridge/webapp"
 	"github.com/the-maldridge/webapp/adminui"
@@ -479,6 +480,20 @@ func TestUIRefusesTokenForUnknownPrincipal(t *testing.T) {
 	page := jsonString(t, a.Get(resp.Header.Get("Location")))
 	if !strings.Contains(page, "No such principal") {
 		t.Errorf("the overview does not say why the token was refused:\n%s", page)
+	}
+}
+
+// The page is the only chance to copy the token, and the form's default is an
+// expiring one, so it has to render with an expiry as well as without.
+func TestUITokenWithExpiryIsShown(t *testing.T) {
+	a := newAdminApp(t)
+	signInRoot(t, a)
+
+	issued := jsonString(t, a.PostFormValues("/ui/admin/token",
+		url.Values{"identity": {"root"}, "name": {"ci"}, "expires_days": {"30"}}))
+	want := time.Now().Add(30 * 24 * time.Hour).Format("2006-01-02")
+	if !strings.Contains(issued, "Copy it now") || !strings.Contains(issued, want) {
+		t.Errorf("the token page does not show the token and its expiry %s:\n%s", want, issued)
 	}
 }
 

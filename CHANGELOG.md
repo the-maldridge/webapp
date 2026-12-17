@@ -233,6 +233,9 @@ the old and new signatures.
   A user's page also shows the groups a file or directory backend reports, as
   locked boxes.
 
+- The access control screen failed with a 500 after issuing a token that
+  expires, leaving a token nobody had seen.
+
 - `Service.BackendGroups` reports the groups each non-database mechanism holds
   for an identity, for display.
 

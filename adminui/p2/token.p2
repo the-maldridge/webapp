@@ -36,7 +36,7 @@
       <dt>Name</dt><dd>{{ record.Name|default:"(unnamed)" }}</dd>
       <dt>Prefix</dt><dd class="adm-mono">{{ record.Prefix }}</dd>
       {%- if record.ExpiresAt %}
-      <dt>Expires</dt><dd>{{ record.ExpiresAt|date:"2006-01-02" }}</dd>
+      <dt>Expires</dt><dd>{{ record.ExpiresAt.Format("2006-01-02") }}</dd>
       {% else %}
       <dt>Expires</dt><dd>never</dd>
       {% endif %}
