@@ -379,3 +379,98 @@ func ExampleWithCertMechanism() {
 		})))
 	_ = handler
 }
+
+// A file or directory backend cannot spell MODULE:GRANT, so a group it reports
+// is made to imply one. Guards honor the implication from the next request.
+func ExampleService_GrantGroupPermission() {
+	var (
+		ctx context.Context
+		svc *auth.Service
+	)
+
+	if err := svc.GrantGroupPermission(ctx, "staff", "tasks:edit"); err != nil {
+		log.Fatal(err)
+	}
+
+	implied, err := svc.ListGroupPermissions(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, g := range implied {
+		fmt.Println(g.Name, g.Perm)
+	}
+
+	if err := svc.RevokeGroupPermission(ctx, "staff", "tasks:edit"); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// PermitsRequest answers what a guard would, implications and database
+// memberships included, which is the question a navigation link has to ask.
+func ExampleService_PermitsRequest() {
+	var (
+		r   *http.Request
+		svc *auth.Service
+	)
+
+	if svc.PermitsRequest(r, auth.P("tasks", "edit")) {
+		fmt.Println("show the link")
+	}
+}
+
+// EffectiveGroups is the same resolution for an identity rather than a request.
+func ExampleService_EffectiveGroups() {
+	var (
+		ctx context.Context
+		svc *auth.Service
+	)
+
+	held, err := svc.EffectiveGroups(ctx, "alice", map[string]struct{}{"STAFF": {}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(held))
+}
+
+// The listing calls are what an access control page is drawn from. A principal
+// is an identity with no password, such as a machine that only holds tokens.
+func ExampleService_ListGroups() {
+	var (
+		ctx context.Context
+		svc *auth.Service
+	)
+
+	if _, err := svc.NewPrincipal(ctx, "ci-runner"); err != nil {
+		log.Fatal(err)
+	}
+
+	group, err := auth.NormalizeGroup(" staff ")
+	if err != nil {
+		log.Fatal(err)
+	}
+	groups, err := svc.ListGroups(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	members, err := svc.GroupMembers(ctx, group)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(groups, members)
+
+	// What the other backends report, for display beside the database's own.
+	for _, b := range svc.BackendGroups(ctx, "alice") {
+		fmt.Println(b.Mechanism, b.Groups, b.Err)
+	}
+}
+
+// An agent posting JSON with a client certificate has no CSRF token to send.
+func ExampleWithCertCSRFExemption() {
+	var dbh *db.DB
+
+	svc, err := auth.New(dbh, auth.WithCertCSRFExemption())
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(svc.CertCSRFExempt())
+}

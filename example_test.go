@@ -13,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 
 	"github.com/the-maldridge/webapp"
 	"github.com/the-maldridge/webapp/auth"
@@ -468,4 +469,26 @@ func ExampleStopper() {
 	}
 	// Close stops the queue module, then closes the database.
 	defer a.Close()
+}
+
+// An application that terminates TLS itself names its keypair.
+func ExampleWithTLS() {
+	a, err := webapp.New(webapp.WithTLS("server.crt", "server.key"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Fatal(a.Run())
+}
+
+// The application's copy of one module page. The directory holds files named as
+// the module names them, such as users.p2; go:embed and fs.Sub do the same job
+// for a single binary.
+func ExampleWithTemplateOverrides() {
+	a, err := webapp.New(
+		webapp.WithTemplateOverrides("adminui", os.DirFS("overrides/adminui")),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Fatal(a.Run())
 }

@@ -193,3 +193,18 @@ func ExampleNewRenderer() {
 	key, ok := r.Resolve("base.p2")
 	fmt.Println(key, ok)
 }
+
+// Override replaces single files of a mounted namespace; the rest still come
+// from the original tree. Ships reports what the original tree holds.
+func ExampleRegistry_Override() {
+	reg := newRegistry()
+	if err := reg.Override("tasks", fstest.MapFS{
+		"detail.p2": &fstest.MapFile{Data: []byte("replaced detail")},
+	}); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(reg.Ships("tasks", "detail.p2"), reg.Ships("tasks", "missing.p2"))
+
+	// Output:
+	// true false
+}

@@ -51,6 +51,15 @@ framework's checkout except through a sibling clone.
    the variable. Do not remove the `h1` for the `none` case, clip it: the heading
    is what names the page that is demanding a password.
 
+## Replacing a module's pages
+
+A theme may also supply its own copy of a module's template through
+`ThemeInfo.Overrides`, a tree laid out `<namespace>/<file>`, such as
+`adminui/users.p2`. Files it leaves out come from the module, and an
+application's `webapp.WithTemplateOverrides` wins over both. A theme that replaces
+`adminui` pages calls `adminuitest.Check(t, name)` from its tests, which fails if
+a copy has lost a form, a field, or a link that the original has.
+
 ## Verify
 
 Call `themetest.Check(t, name, tree, static, required)` from the theme's own test
