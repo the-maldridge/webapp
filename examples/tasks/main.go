@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/the-maldridge/webapp"
+	"github.com/the-maldridge/webapp/adminui"
 	"github.com/the-maldridge/webapp/auth"
 	"github.com/the-maldridge/webapp/db"
 
@@ -151,6 +152,7 @@ func options() []webapp.Option {
 		webapp.WithMaxBodyBytes(8 << 20),
 
 		loginTitleOption,
+		adminOption,
 	}
 
 	if debug := strings.TrimSpace(os.Getenv(EnvTemplateDebug)); debug != "" {
@@ -163,6 +165,10 @@ func options() []webapp.Option {
 	}
 	return append(opts, webapp.WithDBOptions(dbOpts...))
 }
+
+// adminOption mounts the access control screen at /ui/admin/. It is named for
+// the reason loginTitleOption is: so the test builds an application that has it.
+var adminOption = webapp.WithModule(adminui.Info)
 
 // loginTitleOption is the example's login heading, named rather than inlined in
 // options() so the integration test builds an application that really has it instead
@@ -270,10 +276,13 @@ func bootstrap(a *webapp.App) error {
 	return nil
 }
 
-// bootstrapGroups are the memberships the bootstrap account gets. Both are named
+// bootstrapGroups are the memberships the bootstrap account gets. Each is named
 // exactly as the permissions are spelled, because a group called "tasks-admin"
 // that nobody can also write as TASKS:ADMIN is a group that grants nothing.
-var bootstrapGroups = []string{"TASKS:VIEW", "TASKS:EDIT", "TASKS:DELETE", "TASKS:ADMIN"}
+//
+// CORE:ADMIN is what opens the access control screen. It also satisfies every
+// other permission, which is right for the first operator of an example.
+var bootstrapGroups = []string{"CORE:ADMIN", "TASKS:VIEW", "TASKS:EDIT", "TASKS:DELETE", "TASKS:ADMIN"}
 
 // routes registers the application's own routes.
 //

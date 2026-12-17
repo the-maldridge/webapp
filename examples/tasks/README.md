@@ -35,9 +35,11 @@ TASKS_BOOTSTRAP_PASSWORD=choose-something-long \
   go run ./tasks
 ```
 
-Sign in as `ada`. That account is given the `TASKS:VIEW`, `TASKS:EDIT`,
-`TASKS:DELETE` and `TASKS:ADMIN` groups, so it sees everything the example does,
-including the administrative totals page.
+Sign in as `ada`. That account is given the `CORE:ADMIN`, `TASKS:VIEW`,
+`TASKS:EDIT`, `TASKS:DELETE` and `TASKS:ADMIN` groups, so it sees everything the
+example does, including the administrative totals page and the access control
+screen at <http://localhost:8080/ui/admin/>. Over plain HTTP, set
+`TASKS_DEBUG=1` so the session cookie is not marked `Secure`.
 
 The bootstrap variables are optional and only ever additive: an existing account
 keeps its password, and a restart does not revoke a group an administrator
@@ -63,8 +65,10 @@ application usually gets wrong:
    404, not 403: a stranger is not told the row exists.
 2. **Validation.** Submit a task with no title. The response is `422` and the page
    comes back with your notes still in the textarea.
-3. **Permissions.** Remove a group from the account and reload. The links
-   disappear and the routes refuse the request, from the same declaration.
+3. **Permissions.** Restart once with the bootstrap variables naming a second
+   account, then, signed in as `ada`, open that account on the access control
+   screen and remove `CORE:ADMIN` and some task permissions. Its links disappear
+   and the routes refuse its requests, from the same declaration.
 
 ## Configuration
 

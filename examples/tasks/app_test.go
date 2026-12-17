@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,7 +41,7 @@ func app(t *testing.T) *webapptest.App {
 	// the test application for the same reason the module does: an embedded graphic
 	// is only known to work once something reads the embed, routes the file, and
 	// renders the page that asks for it.
-	a := webapptest.NewApp(t, loginTitleOption)
+	a := webapptest.NewApp(t, loginTitleOption, adminOption)
 	a.InstallAuth()
 	routes(a.App)
 	return a
@@ -52,8 +53,8 @@ func app(t *testing.T) *webapptest.App {
 func TestModuleIsLoadedThroughTheRegistry(t *testing.T) {
 	a := app(t)
 
-	if got := a.LoadedModules(); len(got) != 1 || got[0] != "tasks" {
-		t.Fatalf("LoadedModules = %v, want [tasks]", got)
+	if got := a.LoadedModules(); !slices.Equal(got, []string{"adminui", "tasks"}) {
+		t.Fatalf("LoadedModules = %v, want [adminui tasks]", got)
 	}
 
 	want := []string{"TASKS:ADMIN", "TASKS:DELETE", "TASKS:EDIT", "TASKS:VIEW"}
@@ -597,5 +598,31 @@ func TestWhitelistNamingAnUnregisteredModuleFails(t *testing.T) {
 	// says which one is, so the fix is one edit rather than a bisect.
 	if strings.Contains(err.Error(), `"tasks"`) {
 		t.Errorf("the error blames a module that is registered:\n%v", err)
+	}
+}
+
+// The access control screen has to be reachable by the account the first boot
+// makes, and offer the permissions this example declares.
+func TestBootstrapAccountReachesAccessControl(t *testing.T) {
+	a := app(t)
+	t.Setenv(EnvBootstrapIdentity, "root")
+	t.Setenv(EnvBootstrapPassword, "correct-horse-battery")
+	if err := bootstrap(a.App); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	// No groups on the session: what admits it has to be what bootstrap stored.
+	signInFor(t, a, "root")
+
+	resp := a.Get("/ui/admin/")
+	if body := webapptest.Body(t, resp); resp.StatusCode != http.StatusOK || !strings.Contains(body, "New principal") {
+		t.Fatalf("GET /ui/admin/ = %d:\n%s", resp.StatusCode, tail(body))
+	}
+
+	resp = a.Get("/ui/admin/user?identity=root")
+	body := webapptest.Body(t, resp)
+	for _, want := range []string{`value="TASKS:VIEW" checked`, `value="CORE:ADMIN" checked`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the permission cards are missing %q:\n%s", want, tail(body))
+		}
 	}
 }
