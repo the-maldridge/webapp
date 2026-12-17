@@ -63,6 +63,7 @@ without it the theme resolves by published version.
 | Task | Start here |
 | --- | --- |
 | Add a page or handler | `go doc github.com/the-maldridge/webapp.App.View`, then DESIGN §4, §8.1, §10 |
+| Replace a module's page | `go doc github.com/the-maldridge/webapp.WithTemplateOverrides`, then DESIGN §5.2; changing an `adminui` page means updating the theme copies |
 | Guard a route | `go doc github.com/the-maldridge/webapp.Router.Guard`, then DESIGN §7.3, §7.4 |
 | Add a module | DESIGN §9 and `go doc github.com/the-maldridge/webapp.ModuleInfo` |
 | Add file upload/serve | `go doc github.com/the-maldridge/webapp/blob`, then DESIGN §16 |

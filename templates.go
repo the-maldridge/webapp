@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"strings"
 
 	"github.com/the-maldridge/webapp/internal/themeblocks"
@@ -70,6 +71,34 @@ func WithTemplates(namespace string, fsys fs.FS) Option {
 				templateNamespace)
 		}
 		c.templateRoots = append(c.templateRoots, templateRoot{namespace: clean, fsys: fsys})
+		return nil
+	}
+}
+
+// WithTemplateOverrides replaces individual templates of a namespace some
+// module or theme-independent package supplies, such as one page of adminui.
+// fsys holds only the files being replaced, under the names they have in that
+// namespace; every other template is unchanged.
+//
+// The application's copy wins over the active theme's (ThemeInfo.Overrides),
+// which wins over the module's. Construction fails if the namespace is not
+// mounted, if a file replaces nothing, or if one does not compile, so that an
+// upgrade which renames a template is reported rather than silently undoing
+// the override. The framework's own pages belong to the theme and cannot be
+// overridden this way.
+func WithTemplateOverrides(namespace string, fsys fs.FS) Option {
+	return func(c *Config) error {
+		if fsys == nil {
+			return fmt.Errorf("WithTemplateOverrides(%q): filesystem may not be nil", namespace)
+		}
+		clean, err := tmpl.CleanNamespace(namespace)
+		if err != nil {
+			return fmt.Errorf("WithTemplateOverrides: %w", err)
+		}
+		if clean == templateNamespace {
+			return fmt.Errorf("WithTemplateOverrides: %q is replaced by choosing a theme", templateNamespace)
+		}
+		c.templateOverrides = append(c.templateOverrides, templateRoot{namespace: clean, fsys: fsys})
 		return nil
 	}
 }
@@ -186,6 +215,10 @@ func (a *App) installTemplates() error {
 		return fmt.Errorf("webapp: could not mount theme %q: %w", a.theme.Name, err)
 	}
 	mounted = append(mounted, templateNamespace+" (theme "+a.theme.Name+")")
+	overridden, err := a.mountOverrides(reg)
+	if err != nil {
+		return err
+	}
 	a.registry = reg
 
 	// Debug follows the overlay rather than Config.Debug. An application in
@@ -206,6 +239,11 @@ func (a *App) installTemplates() error {
 	}
 	if err := render.Verify(a.theme.Required...); err != nil {
 		return fmt.Errorf("webapp: theme %q cannot serve without its templates: %w", a.theme.Name, err)
+	}
+	// A required template is only compiled when rendered, and an override is a
+	// page somebody else's code renders, so its parse errors are found here.
+	if err := render.Verify(overridden...); err != nil {
+		return fmt.Errorf("webapp: a template override does not compile: %w", err)
 	}
 	if lines := themeblocks.Missing(themeFS, themeblocks.Required); len(lines) > 0 {
 		return fmt.Errorf("webapp: theme %q is missing blocks the framework's templates fill, which "+
@@ -344,4 +382,77 @@ func (a *App) siteTitle() string {
 		return a.Config.SiteTitle
 	}
 	return a.Config.EnvPrefix
+}
+
+// mountOverrides layers the application's and then the theme's replacement
+// templates over the module namespaces, and returns the names replaced.
+func (a *App) mountOverrides(reg *tmpl.Registry) ([]string, error) {
+	var names []string
+
+	for _, o := range a.Config.templateOverrides {
+		files, err := templateFiles(o.fsys)
+		if err != nil {
+			return nil, fmt.Errorf("webapp: template override of %q: %w", o.namespace, err)
+		}
+		if err := reg.Override(o.namespace, o.fsys); err != nil {
+			return nil, fmt.Errorf("webapp: template override: %w", err)
+		}
+		for _, file := range files {
+			if !reg.Ships(o.namespace, file) {
+				return nil, fmt.Errorf("webapp: template override %s replaces nothing: %q has no such template",
+					tmpl.Canonical(o.namespace, file), o.namespace)
+			}
+			names = append(names, tmpl.Canonical(o.namespace, file))
+		}
+	}
+
+	if a.theme.Overrides == nil {
+		return names, nil
+	}
+	tree := a.theme.Overrides()
+	entries, err := fs.ReadDir(tree, ".")
+	if err != nil {
+		return nil, fmt.Errorf("webapp: theme %q overrides: %w", a.theme.Name, err)
+	}
+	for _, entry := range entries {
+		ns := entry.Name()
+		// A theme carries overrides for modules an application may not use.
+		if !entry.IsDir() || ns == templateNamespace || !reg.Mounted(ns) {
+			continue
+		}
+		sub, err := fs.Sub(tree, ns)
+		if err != nil {
+			return nil, fmt.Errorf("webapp: theme %q overrides of %q: %w", a.theme.Name, ns, err)
+		}
+		files, err := templateFiles(sub)
+		if err != nil {
+			return nil, fmt.Errorf("webapp: theme %q overrides of %q: %w", a.theme.Name, ns, err)
+		}
+		if err := reg.Override(ns, sub); err != nil {
+			return nil, fmt.Errorf("webapp: theme %q: %w", a.theme.Name, err)
+		}
+		for _, file := range files {
+			// Not fatal for a theme: the application cannot fix it, and the
+			// module's own page still works. adminuitest fails on it.
+			if !reg.Ships(ns, file) {
+				a.log().Warn("webapp: theme override replaces nothing", "theme", a.theme.Name,
+					"template", tmpl.Canonical(ns, file))
+				continue
+			}
+			names = append(names, tmpl.Canonical(ns, file))
+		}
+	}
+	return names, nil
+}
+
+// templateFiles lists the templates in a tree.
+func templateFiles(fsys fs.FS) ([]string, error) {
+	var files []string
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && path.Ext(p) == ".p2" {
+			files = append(files, p)
+		}
+		return err
+	})
+	return files, err
 }

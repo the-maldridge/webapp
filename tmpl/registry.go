@@ -23,6 +23,21 @@ var ErrUnknownNamespace = errors.New("tmpl: namespace is not mounted")
 type mount struct {
 	ns   string
 	fsys fs.FS
+
+	// over are trees that replace individual files of fsys, searched first
+	// and in the order they were added.
+	over []fs.FS
+}
+
+// root returns the tree that supplies name: the first override holding it,
+// and otherwise the mounted one.
+func (m mount) root(name string) fs.FS {
+	for _, fsys := range m.over {
+		if isFile(fsys, name) {
+			return fsys
+		}
+	}
+	return m.fsys
 }
 
 // Registry is the set of template roots a loader searches.
@@ -83,6 +98,33 @@ func (r *Registry) MountFirst(ns string, fsys fs.FS) error {
 	}
 	r.mounts = append([]mount{{ns: ns, fsys: fsys}}, r.mounts...)
 	return nil
+}
+
+// Override replaces individual files of a mounted namespace with the files of
+// fsys that have the same names. A file fsys does not hold still comes from the
+// namespace itself, so an override carries only what it changes. When two
+// overrides hold one name, the one added first wins.
+//
+// "@ns/rest" still means that namespace; only which copy of the file answers
+// changes.
+func (r *Registry) Override(ns string, fsys fs.FS) error {
+	if fsys == nil {
+		return nil
+	}
+	for i := range r.mounts {
+		if r.mounts[i].ns == ns {
+			r.mounts[i].over = append(r.mounts[i].over, fsys)
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %q cannot be overridden (%s)", ErrUnknownNamespace, ns, r.describe())
+}
+
+// Ships reports whether the namespace's own tree, ignoring overrides, holds
+// name. An override of a file it does not ship replaces nothing.
+func (r *Registry) Ships(ns, name string) bool {
+	m, ok := r.lookup(ns)
+	return ok && isFile(m.fsys, name)
 }
 
 // Namespaces returns the mounted namespaces in search order. It is the
@@ -260,7 +302,7 @@ func (r *Registry) Get(path string) (io.Reader, error) {
 			ErrUnknownNamespace, ns, path, r.describe())
 	}
 
-	f, err := m.fsys.Open(rest)
+	f, err := m.root(rest).Open(rest)
 	if err != nil {
 		return nil, fmt.Errorf("tmpl: %s: %w", Canonical(ns, rest), err)
 	}
@@ -280,10 +322,14 @@ func (r *Registry) describe() string {
 // Stat rather than Open: Open on a directory would report success for a name
 // that is a directory, and a directory is not a template.
 func hasFile(m mount, name string) bool {
+	return isFile(m.root(name), name)
+}
+
+func isFile(fsys fs.FS, name string) bool {
 	if name == "" {
 		return false
 	}
-	f, err := fs.Stat(m.fsys, name)
+	f, err := fs.Stat(fsys, name)
 	return err == nil && !f.IsDir()
 }
 

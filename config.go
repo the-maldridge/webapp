@@ -225,6 +225,9 @@ type Config struct {
 	// search order.
 	templateRoots []templateRoot
 
+	// templateOverrides replace single files within mounted namespaces.
+	templateOverrides []templateRoot
+
 	// DBOptions are forwarded verbatim to db.New. The application
 	// prefix is prepended so that a prefix set on the application also
 	// names the database variables.

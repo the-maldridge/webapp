@@ -60,6 +60,13 @@ type ThemeInfo struct {
 	// to whichever mounted root came first, so the startup check would pass
 	// against an application's copy while the theme's was missing.
 	Required []string
+
+	// Overrides, which is optional, returns replacements for individual
+	// module templates, laid out as "<namespace>/<file>", for example
+	// "adminui/user.p2". A file present here is rendered in place of the
+	// module's; everything else is the module's own. An application's
+	// WithTemplateOverrides wins over these.
+	Overrides func() fs.FS
 }
 
 var (

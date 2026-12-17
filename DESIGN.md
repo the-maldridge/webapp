@@ -232,6 +232,10 @@ The consequence for applications: `{% extends "base.p2" %}` and
 template was embedded from. Names that climb out of a mounted root are clamped to it, so a
 template cannot reference a file that was never a template.
 
+A namespace's files can be replaced one at a time (`Registry.Override`). `@ns/rest` still names
+that namespace and no other; only which copy of the file answers changes. §5.2 says who may
+replace what.
+
 ### 5.2 Themes and the compile check
 
 The framework renders a handful of pages itself: the base layout, the login page, the navigation
@@ -375,6 +379,27 @@ rather than the default markup with a stylesheet bolted on, and the framework's 
 not part of what a theme must preserve. What a theme must preserve is behaviour, which is the part
 that is not styling: the CSRF field, the password that is never repopulated, and the single failure
 message that does not say which half of the credentials was wrong.
+
+A module's pages have the other half of this problem: they sit inside the theme's layout, but the
+markup is the module's, and a framework like Bulma needs a different structure and not only
+different class names. So a module ships working templates of its own, and they can be replaced
+one file at a time, in this order:
+
+1. the application, with `WithTemplateOverrides`;
+2. the active theme, with `ThemeInfo.Overrides`;
+3. the module.
+
+This is the reverse of the rule for `@core`, on purpose. A theme must supply every framework page
+because nothing stands behind it; a module page always has the module's copy behind it, so an
+override carries only what it changes, and a theme with nothing to say about a module says
+nothing.
+
+The cost is drift: a module gains a field and an older override renders without it. The module
+answers with an exported contract test — `adminui/adminuitest.Check` renders every page under a
+theme and under the default and compares their forms and links — which a theme runs in its own
+tests. It runs when the theme is tested, so an application that upgrades the framework ahead of
+its theme is not covered. At startup an application's override that replaces nothing is an error;
+a theme's is a warning, because the application cannot fix it and the module's page still works.
 
 ### 5.3 Debug mode
 

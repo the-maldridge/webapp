@@ -233,6 +233,11 @@ the old and new signatures.
   A user's page also shows the groups a file or directory backend reports, as
   locked boxes.
 
+- Module templates can be replaced one file at a time, by the application with
+  `WithTemplateOverrides` or by a theme with `ThemeInfo.Overrides`.
+  `adminui/adminuitest.Check` tests that a theme's replacements still carry
+  everything the default pages do.
+
 - The access control screen failed with a 500 after issuing a token that
   expires, leaving a token nobody had seen.
 
