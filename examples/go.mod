@@ -10,8 +10,8 @@ module github.com/the-maldridge/webapp/examples
 go 1.26.0
 
 require (
-	github.com/the-maldridge/webapp v0.0.3
-	github.com/the-maldridge/webapp-bulma v0.0.4
+	github.com/the-maldridge/webapp v0.0.4
+	github.com/the-maldridge/webapp-bulma v0.0.5
 	gorm.io/gorm v1.31.2
 )
 
