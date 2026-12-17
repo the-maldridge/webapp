@@ -76,7 +76,7 @@ func sessionCookieFor(t *testing.T, svc *auth.Service, identity string, groups .
 	}
 
 	rec := httptest.NewRecorder()
-	if err := svc.Issue(rec, auth.User{Identity: identity, Groups: member, AuthedBy: "database"}); err != nil {
+	if err := svc.Issue(rec, auth.User{Identity: identity, Groups: member, AuthedBy: "fixture"}); err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
 	for _, c := range rec.Result().Cookies() {

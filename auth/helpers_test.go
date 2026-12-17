@@ -17,16 +17,16 @@ import (
 
 // newTestDB opens a temporary SQLite database carrying the auth schema.
 //
-// The models are migrated through the real path rather than by hand, so a
-// change to a TableName or an index is caught by every test in this package
-// rather than by the one that looks at the schema.
+// The models come from authModels(), the same list Service.Models reports, so
+// a table added to the package is migrated here automatically instead of
+// leaving every test that touches it failing on a missing table.
 func newTestDB(t *testing.T) *db.DB {
 	t.Helper()
 
 	handle, err := db.New(
 		db.WithDriver(db.DriverSQLite),
 		db.WithPath(filepath.Join(t.TempDir(), "auth.db")),
-		db.WithAutoMigrate(Account{}, Group{}, APIToken{}, Profile{}),
+		db.WithAutoMigrate(authModels()...),
 	)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)

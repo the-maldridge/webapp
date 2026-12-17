@@ -16,9 +16,9 @@ import (
 // would find nothing, and nothing is what an authorization check reads as
 // "anonymous".
 //
-// Groups travel inside the session cookie, which is why revoking one takes
-// effect at the next login rather than immediately; see the package comment
-// and Service.HasPerm for the store-backed alternative.
+// Groups travel inside the session cookie, so a change to a backend's groups
+// takes effect at the next login. Sessions from the database mechanism are the
+// exception: their groups are re-read on every request.
 type User = authware.User
 
 // UserFromContext returns the user stored in a context by the

@@ -127,10 +127,18 @@ func (a *App) limitBody(next http.Handler) http.Handler {
 			if n, ok := routes[routeKey(r.Method, r.URL.Path)]; ok {
 				limit = n
 			}
-			// Passing the writer lets net/http close the connection once
-			// the limit is exceeded instead of reading the rest of a body
-			// nobody wants.
-			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			// A request with no body at all is left alone. Wrapping a nil
+			// reader yields a body that panics on the first read instead of
+			// one that reads as empty, and the only callers that produce one
+			// are in-process: a synthetic request handed straight to the
+			// handler, which tests and embedded deployments do. A real
+			// listener always supplies a body, even an empty one.
+			if r.Body != nil {
+				// Passing the writer lets net/http close the connection
+				// once the limit is exceeded instead of reading the rest of
+				// a body nobody wants.
+				r.Body = http.MaxBytesReader(w, r.Body, limit)
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

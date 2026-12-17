@@ -223,9 +223,53 @@ them need code on your side unless noted.
   `Alice` and a row stored as `alice` are the same user, consistently, on every path.
 - **401 versus 403 is decided in one place.** No identity is 401; an identity without
   the grant is 403; a CSRF failure is 403. Each renders a real page.
-- **Revocation lags one session.** Groups travel inside the cookie, so dropping
-  someone from a group takes effect at their next login. `svc.HasPerm` is the
-  store-backed check when that lag is wrong for a given route.
+- **Revocation lags one session for backend groups only.** Groups travel inside
+  the cookie, so dropping someone from a *backend* group — an `.htgroup` line, an
+  LDAP attribute — takes effect at their next login. Memberships in the
+  framework's own `auth_groups` table apply to the next request: sessions from
+  the database mechanism re-read them every time, which costs one query per
+  signed-in request.
+
+### Your group file can grant a permission now
+
+The obvious migration from authware is to put `svc.Require(auth.P("reports",
+"view"))` on a route and add that grant to your group file. It cannot work, and
+the reason is the file format: an Apache group line is `GROUP: user user`, split
+at the first colon, so a group name in `.htgroup` cannot contain a colon, and a
+webapp permission always has one. Before this, any grant-shaped requirement was
+simply ungrantable from the file that is a deployment's whole access-control
+system, which pushed people toward "signed in is authorized enough".
+
+Two things close the gap, and you need one or the other, not both:
+
+```go
+// 1. Put the permission in the database, where a colon is an ordinary character.
+svc.Grant(ctx, "alice", "REPORTS:VIEW")
+
+// 2. Or keep the file colon-free and imply the permission from a group it can spell.
+svc.GrantGroupPermission(ctx, "reports-readers", "REPORTS:VIEW")
+```
+
+Either way the route guard is unchanged. What it checks is now the union of the
+groups the credential presented, the groups `auth_groups` records for that
+identity, and the permissions implied from any of them — which is
+`svc.EffectiveGroups`, and it is consulted before a 403, not on every permitted
+request.
+
+Two properties to know before relying on it. Implication is one level deep: a
+permission implied from a group is not itself expanded, so a chain of two rows
+grants the second thing and no further. And the implication table is cached for
+a minute per process, invalidated immediately by writes from the process that
+made them. If you run several instances behind a load balancer, a change made
+through one is visible on the others within that window — which matters most for
+a revocation, so revoke a *membership* (always read live) when the answer has to
+be no right now. That works for people signed in through the database mechanism
+and for memberships no backend also supplies.
+
+If you want the screen rather than the API, `webapp.WithModule(adminui.Info)`
+mounts `/ui/admin` and `/api/admin/{grants,implications,tokens}` over all of it.
+It is opt-in because it is gated on `CORE:ADMIN`: it can add a membership, so
+the gate is really a statement about who you trust absolutely.
 
 ### Password requirements are yours now
 

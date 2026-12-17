@@ -58,11 +58,12 @@
 //
 // Sessions are stateless: the user, including its groups, is encrypted into
 // the cookie with AES-GCM and authenticated, so nothing is stored server
-// side and a horizontal fleet needs no shared session store. The trade is
-// that revoking a group membership waits for the session to expire, and
-// group changes therefore take at most one session lifetime to apply.
-// Logout is a short session rather than a server-side deletion, for the same
-// reason.
+// side and a horizontal fleet needs no shared session store. The exception is
+// a session from the database mechanism, whose groups are re-read from the
+// store on every request, so revoking a membership applies to the next one.
+// Groups from any other mechanism exist only in the cookie, and a change to
+// them waits for the session to expire. Logout is a short session rather than
+// a server-side deletion, for the same reason.
 //
 // Because a session carries groups, the session key is a secret with root
 // authority over the application: anyone holding it can mint a session for

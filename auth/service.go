@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/meehow/securebytes"
@@ -127,7 +129,23 @@ type Service struct {
 
 	// env reads configuration; replaced in tests.
 	env envLookup
+
+	// implications caches auth_group_grants for EffectiveGroups. Nil means
+	// "not loaded yet", which is also what invalidation means; see
+	// implicationSnapshot for the load and groupGrantTTL for how long an
+	// entry may be trusted.
+	implications atomic.Pointer[implicationTable]
+
+	// implicationMu serialises cache reloads so an expired entry under
+	// concurrent load costs one query rather than one per request.
+	implicationMu sync.Mutex
 }
+
+// databaseMechanismName is the AuthedBy of the built-in mechanism. It marks a
+// session whose groups are re-read from the store on every request, so the
+// name is reserved: another mechanism using it would have its session groups
+// replaced by the database's.
+const databaseMechanismName = "database"
 
 // Mechanism verifies a password and reports an identity's groups.
 //
@@ -345,7 +363,7 @@ func New(d *db.DB, opts ...Option) (*Service, error) {
 // Models returns the models the Service needs, for the application to
 // migrate before serving.
 func (s *Service) Models() []any {
-	return []any{Account{}, Group{}, APIToken{}, Profile{}}
+	return authModels()
 }
 
 // Mechanisms returns the installed password mechanisms, for an application
@@ -507,6 +525,32 @@ func (s *Service) CreateAccount(ctx context.Context, identity, password string) 
 	return acct, nil
 }
 
+// NewPrincipal creates an account that cannot sign in by password.
+//
+// It exists because some identities are containers for grants rather than
+// people: a machine that presents a client certificate, or a bearer token
+// issued to an automation system, needs a row to hold group memberships, and
+// creating it with CreateAccount would require inventing a password that
+// nobody knows and that merely widens the attack surface. The resulting
+// account has an empty PasswordHash, which every password path in this
+// package already treats as "cannot authenticate this way", so there is no
+// window where the missing secret behaves like a blank one.
+//
+// Creating the principal is not granting it anything. Callers follow with
+// Grant, which keeps "who exists" and "who can do what" separate operations,
+// as they are for people.
+func (s *Service) NewPrincipal(ctx context.Context, identity string) (*Account, error) {
+	identity = normalizeIdentity(identity)
+	if err := validIdentity(identity); err != nil {
+		return nil, err
+	}
+	acct := &Account{Identity: identity}
+	if err := s.store.createAccount(ctx, acct); err != nil {
+		return nil, err
+	}
+	return acct, nil
+}
+
 // SetPassword replaces an account's password, subject to whatever policy the
 // application configured with WithPasswordPolicy.
 //
@@ -578,12 +622,17 @@ func (s *Service) Groups(ctx context.Context, identity string) (map[string]struc
 }
 
 // HasPerm reports whether an identity holds a permission, consulting the
-// store. The request-scoped HasPerm is cheaper and reads the session; this
-// is for authorization decisions that must not wait for a session to expire,
-// which is the only way in which group revocation can take effect before
-// then.
+// store. The request-scoped HasPerm is cheaper and reads the request's user;
+// this is for decisions about an identity with no request in hand.
+//
+// Memberships recorded in the database and permissions implied through
+// auth_group_grants both count here, because an identity asking through this
+// path is asking "what may I actually do", and an answer that silently
+// omitted the implication table would differ from what the middleware allows.
+// Groups an external mechanism supplied are not included: there is no request
+// here to have supplied them.
 func (s *Service) HasPerm(ctx context.Context, identity string, p Perm) (bool, error) {
-	groups, err := s.store.groups(ctx, normalizeIdentity(identity))
+	groups, err := s.EffectiveGroups(ctx, identity, nil)
 	if err != nil {
 		return false, err
 	}
@@ -787,6 +836,19 @@ func normalizeGroup(group string) (string, error) {
 	return name, nil
 }
 
+// NormalizeGroup validates a group name and returns its canonical form.
+//
+// It is exported because applications that store group names in their own
+// tables need the same rules applied before they write, not after: an
+// authorization screen that discovers a name was ungrantable only once the
+// database refused it cannot tell the operator which of the fields it accepted
+// was the problem, and reports the failure as a server fault. Pairing it with
+// ParsePerm gives a caller both halves of "is this a thing I can grant?".
+//
+// Canonical form is upper case, so a name typed twice with different shift keys
+// becomes one row rather than two, only one of which anyone holds.
+func NormalizeGroup(group string) (string, error) { return normalizeGroup(group) }
+
 // dbMechanism is the default Mechanism and TokenMechanism, backed by the
 // accounts table.
 type dbMechanism struct {
@@ -802,7 +864,7 @@ type dbMechanism struct {
 }
 
 // Name identifies the mechanism as the local database.
-func (m *dbMechanism) Name() string { return "database" }
+func (m *dbMechanism) Name() string { return databaseMechanismName }
 
 // AuthUserPassword checks a password against the stored bcrypt sum.
 //

@@ -1,0 +1,39 @@
+{% extends "@core/base.p2" %}
+
+{% block title %}Groups{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="/static/adminui/css/adminui.css">
+{% endblock %}
+
+{% block content %}
+<div class="adm">
+  <h1 class="adm-heading">Access control</h1>
+
+  {% if groups %}
+  <table class="adm-table">
+    <thead><tr><th>Group</th></tr></thead>
+    <tbody>
+      {% for name in groups %}
+      <tr><td><a class="adm-mono" href="/ui/admin/group?name={{ name|urlencode }}">{{ name }}</a></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="adm-empty">No groups yet.</p>
+  {% endif %}
+
+  <section class="adm-section">
+    <h2 class="adm-subheading">New group</h2>
+    <p class="adm-note">A group is kept once it has a permission or a member. Use the name your file or directory backend reports.</p>
+    <form class="adm-inline-form" method="GET" action="/ui/admin/group">
+      <div class="adm-field">
+        <label class="adm-label" for="new-group">Name</label>
+        <input class="adm-input" type="text" id="new-group" name="name" required
+               autocapitalize="characters" spellcheck="false">
+      </div>
+      <div class="adm-field"><button class="adm-button adm-button--primary" type="submit">Open</button></div>
+    </form>
+  </section>
+</div>
+{% endblock %}

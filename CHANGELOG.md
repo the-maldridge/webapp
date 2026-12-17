@@ -178,6 +178,86 @@ the old and new signatures.
   setting that visibly changed nothing, with nothing said about why, is the
   failure mode this framework keeps refusing.
 
+### Added
+
+- **Groups the database owns, and what a group implies.** A permission can now
+  be satisfied by a membership that no session ever carried.
+  `Service.GrantGroupPermission(group, perm)` records that a group carries a
+  `MODULE:GRANT`, `RevokeGroupPermission` removes it, and
+  `Service.ListGroupPermissions()` reports the whole table. The table is
+  `auth_group_grants`, one model per pair, unique on `(name, perm)`.
+
+  This exists for the backends that cannot spell a permission. An Apache group
+  file is `GROUP: user user`, split at the first colon, so a group name in
+  `.htgroup` cannot contain one, and a webapp permission always has a colon in
+  it — which made any grant-shaped requirement ungrantable from the file that
+  *is* a deployment's access control. Recording that `potd-operators` implies
+  `POTD:RESOLVE` closes the gap without asking anyone to abandon the backend
+  they run.
+
+- `Service.EffectiveGroups(ctx, identity, credential)` returns every name an
+  identity holds that can satisfy a permission: the ones the credential
+  presented, the ones `auth_groups` records, and the permissions the implication
+  table derives. Implication is one level deep on purpose; see DESIGN §7.9.
+
+- **`Require` now checks the database before it refuses.** The session's groups
+  are consulted first, and that shortcut may say yes but not no: a request that
+  would be denied is re-checked against `EffectiveGroups` first. A membership
+  added while a session was open, and any group a file backend cannot express,
+  therefore take effect on the next request instead of the next login.
+
+- `Service.PermitsRequest(r, p)`, the request-scoped counterpart to
+  `auth.HasPerm` for callers where a wrong "no" is confusing rather than safe.
+  Navigation filtering uses it, so a link is no longer hidden from someone the
+  route behind it would have admitted.
+
+- `Service.NewPrincipal(ctx, identity)` creates an identity with no password: a
+  principal that can hold memberships and be issued bearer tokens, and that
+  cannot sign in with a password because there is none to check. The way an
+  automation account should start.
+
+- `auth.NormalizeGroup(name)`, the canonical form of a group name, so an
+  administrative screen and the store cannot disagree about what a name becomes.
+
+- **The `adminui` module.** `webapp.WithModule(adminui.Info)` mounts an
+  operator screen and a JSON API over the data above: `/ui/admin` for browsers,
+  `/api/admin/grants`, `/implications`, and `/tokens` for everything else. It
+  owns no tables and writes nothing except through `auth.Service`. Every route
+  requires `CORE:ADMIN`, because the screen can add a membership, and a screen
+  that can do that is not protected by a narrower gate. Users and groups have
+  their own pages, with one card of checkboxes per module built from
+  `App.Permissions()`. The screen asks for confirmation before removing
+  anything, and neither it nor the API will remove the caller's own
+  `CORE:ADMIN` (the API answers 409).
+
+  A user's page also shows the groups a file or directory backend reports, as
+  locked boxes.
+
+- `Service.BackendGroups` reports the groups each non-database mechanism holds
+  for an identity, for display.
+
+- `Service.ListGroups` and `Service.GroupMembers` list the groups the database
+  knows about and who is in one.
+
+### Changed
+
+- **Revoking a database membership takes effect on the next request.** Sessions
+  from the database mechanism no longer trust the groups sealed into the cookie;
+  they are re-read from `auth_groups` each time, which costs one query per
+  signed-in request. If that read fails the request holds no groups. Sessions
+  from other mechanisms are unchanged. The mechanism name `database` is now
+  reserved. An application that passes `Service.Issue` a user marked
+  `AuthedBy: "database"` with groups that are not in `auth_groups` will find
+  those groups gone on the next request.
+
+### Fixed
+
+- A POST with no request body no longer fails with a 500. The body limit was
+  applied unconditionally, and `http.NewRequest` with a nil reader leaves
+  `Request.Body` nil, so wrapping it produced a body that panicked on first
+  read and the recoverer turned a normal zero-length POST into an internal
+  error.
+
 ## v0.0.3 - 2026-11-28
 
 ### Changed

@@ -542,10 +542,11 @@ an error rather than a generated one. A per-process random key silently invalida
 on restart and makes horizontal scaling impossible, which is the kind of failure that gets
 attributed to the network.
 
-A session carries the groups the user held when it was issued, so taking a group away takes effect
-when the session expires, not immediately. Making revocation instant would mean a database read on
-every request; an application that needs it calls `Service.HasPerm(ctx, identity, p)`, which reads
-through, rather than paying the round trip everywhere.
+A session carries the groups the user held when it was issued. For the database mechanism that
+copy is not trusted: the groups are re-read when the session is resolved, so taking a membership
+away applies to the next request, at the price of one query per signed-in request (§7.9). Groups
+from any other mechanism exist only in the cookie, and taking one away takes effect when the
+session expires.
 
 ### 7.2 CSRF
 
@@ -599,6 +600,10 @@ wrote it intended, and "narrow and explodable in one direction only" is the prop
 here. An empty grant in a `Perm.String()` is malformed rather than "all grants in this module",
 because an accidentally-empty `Grant` field is a plausible bug and a bug that widens authority is
 worse than one that denies.
+
+Where the names that satisfy a permission come from is a separate question, and §7.9 covers it: a
+check is a set membership test, and the set is now assembled from the credential, the database,
+and the implication table rather than from the session cookie alone.
 
 Four ways to use a permission, all reading the same data:
 
@@ -855,6 +860,86 @@ certificate the server has never heard of, and one holding nothing. Certificates
 rather than committed because a committed test key is a key someone copies into a deployment, and
 its presence in a repository is a finding in every scan of it.
 
+### 7.9 What a caller holds
+
+Satisfying a permission has always meant "the caller's set of names contains it". What changed is
+how that set is assembled, because two problems were both unsolvable from inside the session.
+
+The first was the file backends. An Apache group file is `GROUP: user user`, split at the first
+colon, so a group name there cannot contain one — and a webapp permission is always
+`MODULE:GRANT`. Any requirement written as a permission was therefore ungrantable from `.htgroup`,
+which is not a limitation an operator can be told to work around when the file *is* the access
+control system. The second was timing: a session freezes its groups when it is minted, so a
+membership added this afternoon appears to be ignored until the cookie expires, and "log out and in
+again" as the fix for a grant that was just written is not a fix.
+
+`Service.EffectiveGroups(ctx, identity, credential)` answers the question both need. It returns the
+names from whatever authenticated this request (trimmed and upper-cased, because a file backend
+reports `potd-operators` while a database row stores `POTD-OPERATORS` and the two sources genuinely
+disagree), plus the names recorded for that identity in `auth_groups`, plus the permissions the
+implication table derives from any of those. Implications live in `auth_group_grants` —
+`(name, perm)` pairs, written by `GrantGroupPermission`, read back with `ListGroupPermissions` —
+and they are what let a colon-free group carry a `MODULE:GRANT`: record that `potd-operators`
+implies `POTD:RESOLVE` and a guard written in permission form is satisfied by an `.htgroup` line.
+
+Implication is one level deep, deliberately. Expanding transitively lets two careless rows hand
+each other's holders the union of everything both grant, and it turns "can this person do X" from a
+set lookup into a graph traversal. An implied permission is added as its canonical text, which is
+exactly what the matcher compares against, so nothing recursive happens by accident.
+
+Revocation is settled before any guard runs. A session from the database mechanism has its groups
+replaced with the live `auth_groups` rows when it is resolved, so `Require`, `HasPerm`, `HasGroup`,
+navigation, and application code all see the same current answer. Doing this in `Require` alone
+would leave every other reader trusting the cookie. It costs a query on each signed-in request,
+which is what bearer and basic requests already pay. If that read fails the request keeps its
+identity and holds no groups, because falling back to the cookie would let a database fault restore
+a revoked membership. The mechanism name `database` is reserved for this reason.
+
+`Require` consults the full set only when it is about to refuse. What the request already carries
+is checked first, and that shortcut is allowed to say yes and nothing else. Before a 403 the request
+is re-checked against `EffectiveGroups`, which adds database memberships for sessions from other
+backends and the implied permissions for everyone. The two halves are cached differently. Group
+membership is read live, per identity, because revoking a person is the emergency exit and it has
+to work on their next request.
+The implication table is global and changes rarely, so it is snapshotted behind an atomic pointer
+with a one-minute lifetime, invalidated immediately by anything this process writes. A change made
+in another process appears within the TTL, and saying so is the point: a security control with a
+stated staleness window is auditable in a way that one which quietly re-reads nothing is not.
+
+`PermitsRequest(r, p)` is the request-scoped counterpart to the package-level `HasPerm`, which
+reads only what the request carries and so cannot see an entry in the implication table, or a
+database membership held by someone signed in through another backend. Navigation filtering uses it (§8.4), because hiding a link from someone who
+could use it is a confusing denial, while a route guard's job remains to be the thing that refuses.
+
+Two smaller pieces belong to the same design. `NormalizeGroup` is the exported canonical form of a
+group name, so an administrative screen and the store cannot drift on what `potd:resolve` becomes.
+And `NewPrincipal(ctx, identity)` creates an identity with no password at all — a principal that
+can hold memberships and be issued bearer tokens, and that cannot sign in with a password because
+there is none to check. Automation that needs an identity should start there rather than with a
+password nobody will ever rotate.
+
+**`adminui` is the screen for all of it.** A `webapp.ModuleInfo` in its own package, mounted with
+`WithModule(adminui.Info)`, exposing memberships, implications, and bearer tokens as both HTML and
+a small JSON API. Users and groups have separate pages, and both set permissions with the same
+per-module cards, generated from `App.Permissions()`. A permission held only through something else
+is shown ticked and locked, and saving touches only declared permissions, so plain groups survive.
+Groups a file or directory backend reports are shown the
+same way, for display only. Removals are confirmed, and a change that would take away the caller's own `CORE:ADMIN` is refused
+by the screen and the API alike. That check protects the person making the change, not the last
+administrator: two administrators can still remove each other. It owns no tables: every read and write goes through `auth.Service`, so it cannot
+grow a second, weaker path to the same rows. Every route is gated on `CORE:ADMIN`, which looks
+excessive until the alternative is followed — the screen can add a membership, so a holder of any
+narrower grant who could open it could add `CORE:ADMIN` to their own account and the gate would
+have protected nothing. The permission it asks for is the permission whose holders it trusts
+absolutely, and that is a decision worth being visible in the application's own source, which is
+why linking the module in is opt-in rather than automatic.
+
+Because module factories run during `New`, before `InstallAuth` has a database to build the service
+from, the module resolves the service per request rather than closing over it. A factory that asked
+for the service at construction time is guaranteed to receive nil, and a screen that answers 503
+with "the application has no authentication service" is easier to diagnose than one holding a nil
+pointer captured at boot.
+
 
 ## 8. Routing, middleware, and errors (`webapp`)
 
@@ -922,7 +1007,10 @@ timeout is a slow-loris primitive and an unset write timeout lets one stalled cl
 connection, a goroutine, and whatever transaction that handler opened. `SecureHeaders` sets
 `X-Content-Type-Options`, `Referrer-Policy`, and `X-Frame-Options`; applications needing a CSP set
 it explicitly. State-changing request bodies are capped by `WithMaxBodyBytes`, per route by
-`WithRouteBodyLimit`, and exceeding the cap is a 413 rather than an out-of-memory condition.
+`WithRouteBodyLimit`, and exceeding the cap is a 413 rather than an out-of-memory condition. The
+cap is applied only when the request has a body to cap: `http.NewRequest` with a nil reader leaves
+`Request.Body` nil, and wrapping that yields a body that panics on the first read, which the
+recoverer reports as a 500 on a request that should have been an ordinary zero-length POST.
 
 ### 8.3 Errors
 
@@ -963,10 +1051,11 @@ sensibly.
 
 Items are filtered per request, not at registration, because the answer depends on who is asking:
 an item whose `Perm` is set is hidden from viewers who do not hold it, and hiding it through the
-same `auth.HasPerm` that guards the route behind it is what keeps a visible link and a refused
-destination from disagreeing. The zero `Perm` means no gate, which is the right default for a home
-page and the wrong one for anything else — a module that leaves it unset is saying out loud that
-the link is public.
+same check that guards the route behind it — `auth.Service.PermitsRequest`, which counts store
+memberships and implied permissions and not only what the session carries — is what keeps a visible
+link and a refused destination from disagreeing. The zero `Perm` means no gate, which is the right
+default for a home page and the wrong one for anything else — a module that leaves it unset is
+saying out loud that the link is public.
 
 The fragment receives `navElements` already filtered and ordered, with each entry's `Base`
 derived from the first segment of its `Href`; `pageBase`, injected into every render from the

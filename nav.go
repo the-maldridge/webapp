@@ -85,9 +85,25 @@ type navEntry struct {
 // administrator and absent for everyone else, and a registration-time decision
 // could only be made by pretending the viewer were one of them.
 func navFor(r *http.Request, items []NavItem) []navEntry {
+	return navGate{}.entries(r, items)
+}
+
+// navGate decides which registered items a request may see.
+//
+// The zero value consults only what the request already authenticated with,
+// which is the whole answer as long as every group is expressible in the
+// credential source. A gate holding the auth service also consults the
+// database, because a .htgroup file cannot name a group containing a colon, so
+// a MODULE:GRANT-shaped group — and therefore a module's admin screen — would
+// otherwise be invisible to the very administrator the route lets through.
+type navGate struct {
+	svc *auth.Service
+}
+
+func (g navGate) entries(r *http.Request, items []NavItem) []navEntry {
 	entries := make([]navEntry, 0, len(items))
 	for _, item := range items {
-		if !navVisible(r, item.Perm) {
+		if !g.visible(r, item.Perm) {
 			continue
 		}
 		entry := navEntry{
@@ -96,7 +112,7 @@ func navFor(r *http.Request, items []NavItem) []navEntry {
 			Icon:  item.Icon,
 			Base:  navBase(item.Href),
 		}
-		if children := navFor(r, item.Children); len(children) > 0 {
+		if children := g.entries(r, item.Children); len(children) > 0 {
 			entry.Children = children
 		}
 		entries = append(entries, entry)
@@ -104,17 +120,20 @@ func navFor(r *http.Request, items []NavItem) []navEntry {
 	return entries
 }
 
-// navVisible reports whether to show an item.
+// visible reports whether to show an item.
 //
 // The zero permission means "no gate", and it is the only case that does not
 // consult the authorization layer. Everything else goes through auth, so there
 // is one answer to "may this viewer see this" and hiding a link and refusing
 // the route behind it cannot drift apart.
-func navVisible(r *http.Request, p auth.Perm) bool {
+func (g navGate) visible(r *http.Request, p auth.Perm) bool {
 	if p.Module == "" && p.Grant == "" {
 		return true
 	}
-	return auth.HasPerm(r, p)
+	if g.svc == nil {
+		return auth.HasPerm(r, p)
+	}
+	return g.svc.PermitsRequest(r, p)
 }
 
 // navBase is the first path segment of a link, which is what pageBase is
@@ -151,7 +170,8 @@ func (a *App) installNav() {
 		items := make([]NavItem, len(a.navItems))
 		copy(items, a.navItems)
 		sortNavItems(items)
-		ctx["navElements"] = navFor(r, items)
+		gate := navGate{svc: a.auth}
+		ctx["navElements"] = gate.entries(r, items)
 
 		// can("MODULE:GRANT") in a template. It is a per-request callable
 		// rather than a filter because a filter lives in a process-global
@@ -171,7 +191,7 @@ func (a *App) installNav() {
 					"permission", perm, "request_id", a.requestID(r))
 				return false
 			}
-			return auth.HasPerm(r, p)
+			return gate.visible(r, p)
 		})
 	})
 }

@@ -180,10 +180,32 @@ func (s *Service) fromSession(r *http.Request) (User, time.Time, bool, error) {
 	if user.Identity == "" {
 		return User{}, time.Time{}, false, nil
 	}
+	if user.AuthedBy == databaseMechanismName {
+		user.Groups = s.liveGroups(r.Context(), user.Identity)
+	}
 	if user.Groups == nil {
 		user.Groups = map[string]struct{}{}
 	}
 	return user, session.Expires, true, nil
+}
+
+// liveGroups reads the memberships of a session the database vouched for.
+//
+// The copy sealed into the cookie is ignored: trusting it would leave a
+// revoked membership working until the session expired. Groups from other
+// mechanisms are left alone, because the cookie is the only record of them.
+//
+// A read failure yields no groups rather than the sealed ones, so that a
+// database fault cannot restore a revoked membership. The identity stands, so
+// routes that only require a login are unaffected.
+func (s *Service) liveGroups(ctx context.Context, identity string) map[string]struct{} {
+	groups, err := s.store.groups(ctx, identity)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "auth: could not read groups for a session",
+			"identity", identity, "error", err)
+		return nil
+	}
+	return groups
 }
 
 // fromBearer resolves an Authorization: Bearer token.

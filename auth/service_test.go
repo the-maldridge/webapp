@@ -553,6 +553,7 @@ func TestModelsArePinned(t *testing.T) {
 	}{
 		{Account{}, "auth_accounts"},
 		{Group{}, "auth_groups"},
+		{GroupGrant{}, "auth_group_grants"},
 		{APIToken{}, "auth_api_tokens"},
 		{Profile{}, "auth_profiles"},
 	}
@@ -564,10 +565,37 @@ func TestModelsArePinned(t *testing.T) {
 }
 
 func TestServiceModelsIncludesAllTables(t *testing.T) {
+	// A table this package reads that Service.Models forgot to report is a
+	// "no such table" in production and nothing at all in a test, so the
+	// assertion is on the set of names rather than on a count: a count
+	// passes happily when one table is renamed and another is dropped. The
+	// expected names are spelled out rather than derived from the models,
+	// otherwise a model dropped by accident would take its expectation with
+	// it.
 	svc := newTestService(t)
-	models := svc.Models()
-	if len(models) != 4 {
-		t.Fatalf("Models() returned %d entries, want 4", len(models))
+	got := map[string]bool{}
+	for _, model := range svc.Models() {
+		named, ok := model.(interface{ TableName() string })
+		if !ok {
+			t.Fatalf("Models() returned %T, which does not pin its table name", model)
+		}
+		got[named.TableName()] = true
+	}
+	want := []string{
+		"auth_accounts",
+		"auth_groups",
+		"auth_group_grants",
+		"auth_api_tokens",
+		"auth_profiles",
+	}
+	for _, name := range want {
+		if !got[name] {
+			t.Errorf("Models() is missing %q", name)
+		}
+		delete(got, name)
+	}
+	for name := range got {
+		t.Errorf("Models() reports unexpected table %q", name)
 	}
 }
 

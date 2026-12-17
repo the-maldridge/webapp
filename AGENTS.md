@@ -51,9 +51,12 @@ resolve the framework through a `replace` directive during development, so
   of authware's interfaces, so a backend drops in with no adapter.
 
 Dependency direction is inward: `webapp` imports `db`/`auth`/`tmpl`/`theme/builtin`;
-none of those import `webapp`. `webapptest`, `testas`, and third-party themes are
-leaves. `go.work` is gitignored on purpose; without it the theme resolves by
-published version.
+none of those import `webapp`. `webapptest`, `testas`, `adminui`, and third-party
+themes are leaves: they import the framework the way an application does.
+`adminui` is the one shipped module, and it is linked in by the application's own
+`WithModule(adminui.Info)` call rather than automatically, because it is a screen
+for the most powerful role in a deployment. `go.work` is gitignored on purpose;
+without it the theme resolves by published version.
 
 ## Task index
 
@@ -68,6 +71,8 @@ published version.
 | Stop a background worker or hijacked connections | `go doc github.com/the-maldridge/webapp.Stopper`, then DESIGN §9 |
 | Add an auth mechanism | `go doc github.com/the-maldridge/webapp/auth.WithMechanism` and `...auth.Service.TokenMechanisms`, then DESIGN §7.6 |
 | Add certificate authentication | `go doc github.com/the-maldridge/webapp.WithTLSClientAuth`, `...auth.WithCertMechanism`, `...webapp.App.RequireCert`, then DESIGN §7.8 |
+| Grant something a group file cannot express | `go doc github.com/the-maldridge/webapp/auth.Service.EffectiveGroups`, then DESIGN §7.9 |
+| Edit memberships, implications, or tokens at runtime | `WithModule(adminui.Info)`, then DESIGN §7.9 |
 | Query or migrate | `go doc github.com/the-maldridge/webapp/db`, then DESIGN §6 |
 | Write a test | `go doc github.com/the-maldridge/webapp/webapptest` and `.../testas`, then DESIGN §13 |
 | Author or change a theme | DESIGN §5.2 and `go doc github.com/the-maldridge/webapp/themetest` |
@@ -104,8 +109,19 @@ Mechanism errors are split: an error answering "is this credential correct"
 `ErrUnauthenticated`/`ErrDoesNotExist`) is skipped silently. Anything else, e.g. a
 dead LDAP directory, logs a warning. See `expectedRejection` in `auth/service.go`.
 
-Sessions carry groups, so group changes take effect one session lifetime later.
-`Service.HasPerm` is the store-backed alternative when that lag is wrong.
+Sessions carry groups, but a session from the database mechanism has them
+re-read from `auth_groups` when it is resolved, so revoking a membership applies
+to the next request (one query per signed-in request; a failed read yields no
+groups). The mechanism name `database` is reserved for this. Groups from other
+mechanisms exist only in the cookie and change one session lifetime later.
+`Require` re-checks a request against `Service.EffectiveGroups` before it refuses
+it, which adds database memberships and the permissions `auth_group_grants`
+implies. `Service.HasPerm(ctx, identity, p)` reads the store. The request-scoped
+`auth.HasPerm` sees neither implications nor database memberships of a backend
+session; use `Service.PermitsRequest` when a wrong "no" would hide something the
+caller may legally reach, e.g. a navigation link. Implications are cached for a
+minute and invalidated by this process's own writes, so a change made elsewhere
+propagates within that window; group membership is never cached. See DESIGN §7.9.
 
 Password requirements are opt-in. `auth.New` without `WithPasswordPolicy`
 accepts any non-empty password bcrypt can hash in full, because strength is the

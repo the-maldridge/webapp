@@ -1,0 +1,28 @@
+{% extends "@core/base.p2" %}
+
+{% block title %}Confirm{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="/static/adminui/css/adminui.css">
+{% endblock %}
+
+{% block content %}
+<div class="adm">
+  <h1 class="adm-heading">Access control</h1>
+
+  <h2 class="adm-subheading">{{ heading }}</h2>
+  <ul class="adm-list adm-list--compact">
+    {% for line in changes %}<li>{{ line }}</li>{% endfor %}
+  </ul>
+
+  <form method="POST" action="{{ action }}">
+    {{ csrfInput }}
+    {% for field in fields %}<input type="hidden" name="{{ field.Name }}" value="{{ field.Value }}">{% endfor %}
+    <input type="hidden" name="confirm" value="yes">
+    <p class="adm-actions">
+      <button class="adm-button adm-button--primary" type="submit">Confirm</button>
+      <a class="adm-button" href="{{ back }}">Cancel</a>
+    </p>
+  </form>
+</div>
+{% endblock %}

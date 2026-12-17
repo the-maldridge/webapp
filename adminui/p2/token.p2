@@ -1,0 +1,50 @@
+{% extends "@core/base.p2" %}
+
+{% comment %}
+  A newly issued token, shown once.
+
+  Nothing on this page is reachable a second time: the handler renders it
+  directly after creation and the overview's redirect deliberately does not
+  carry the value. That is the whole reason this template exists as its own
+  file rather than a banner on the overview: a secret that survives a reload is
+  a secret that ends up in browser history, in a proxy log, or in a screenshot
+  pasted into a ticket.
+{% endcomment %}
+
+{% block title %}Token issued{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="/static/adminui/css/adminui.css">
+{% endblock %}
+
+{% block content %}
+<div class="adm">
+  <section class="adm-section">
+    <h1 class="adm-heading">Token issued</h1>
+
+    <p class="adm-warning">
+      This is the only time this token will be shown. Copy it now.
+      The database keeps a digest of it, not the value, so there is no way to
+      display it again and no way to recover it; a lost token is revoked and
+      replaced.
+    </p>
+
+    <p class="adm-token adm-mono">{{ token }}</p>
+
+    <dl class="adm-details">
+      <dt>Identity</dt><dd>{{ identity }}</dd>
+      <dt>Name</dt><dd>{{ record.Name|default:"(unnamed)" }}</dd>
+      <dt>Prefix</dt><dd class="adm-mono">{{ record.Prefix }}</dd>
+      {%- if record.ExpiresAt %}
+      <dt>Expires</dt><dd>{{ record.ExpiresAt|date:"2006-01-02" }}</dd>
+      {% else %}
+      <dt>Expires</dt><dd>never</dd>
+      {% endif %}
+    </dl>
+
+    <p class="adm-actions">
+      <a class="adm-button adm-button--primary" href="/ui/admin/user?identity={{ identity|urlencode }}">Back to access control</a>
+    </p>
+  </section>
+</div>
+{% endblock %}

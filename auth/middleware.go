@@ -241,14 +241,28 @@ func (s *Service) Require(p Perm) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			// The session's groups are what is checked, deliberately: reading
-			// them from the store on every request would make group revocation
-			// take effect immediately, and would make every page load a
-			// database round trip on a path where the answer is already in the
-			// cookie. Service.HasPerm is the escape hatch for the decisions
-			// that cannot wait for a session to expire.
-			if !holds(info.User.Groups, p) {
+			// What the request already carries is checked first. That is
+			// only allowed to say yes: before refusing, the request is
+			// re-checked against the identity's effective groups, which adds
+			// the memberships the database holds and the permissions the
+			// implication table derives. Without that second look, a group a
+			// file backend cannot express — .htgroup names end at the first
+			// colon — would be ungrantable everywhere. Revocation does not
+			// depend on this check: a database session's groups were already
+			// re-read when the request was resolved.
+			if holds(info.User.Groups, p) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			effective, err := s.EffectiveGroups(r.Context(), info.User.Identity, info.User.Groups)
+			if err != nil {
+				s.logger.Error("authorization check could not read effective groups",
+					"identity", info.User.Identity, "perm", p.String(), "error", err)
 				s.deny(w, r, Denial{Kind: DenialForbidden, Perm: p, HasPerm: groupNames(info.User.Groups)})
+				return
+			}
+			if !holds(effective, p) {
+				s.deny(w, r, Denial{Kind: DenialForbidden, Perm: p, HasPerm: groupNames(effective)})
 				return
 			}
 			next.ServeHTTP(w, r)

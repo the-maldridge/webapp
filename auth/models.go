@@ -48,6 +48,38 @@ type Group struct {
 // TableName pins the membership table name.
 func (Group) TableName() string { return "auth_groups" }
 
+// GroupGrant is one permission implication: holding the group named Name
+// also satisfies the permission Perm.
+//
+// It exists because group sources disagree about what a group name may
+// contain. A .htgroup line cannot carry a colon, since the name ends at the
+// first one, so a grant-shaped group like POTD:RESOLVE is ungrantable
+// through a file backend no matter how the operator tries. Rows in this
+// table have no such restriction, and neither do rows in auth_groups, so an
+// administrator can name a plain, colon-free group in .htgroup or LDAP and
+// map it onto the permission here. The mapping lives in the database rather
+// than in each application because the question "who can do this?" should
+// have one answer per deployment, not one per module.
+//
+// Implication is exactly one level deep: a group implying a permission does
+// not imply anything that permission's own group might imply. Recursion
+// would turn a two-table audit into a graph traversal, and it makes
+// accidental privilege loops possible to construct and hard to spot.
+type GroupGrant struct {
+	ID uint `gorm:"primaryKey"`
+
+	// Name is the group whose holder gains the permission.
+	Name string `gorm:"size:255;not null;uniqueIndex:auth_group_grant"`
+
+	// Perm is the permission that is satisfied, in MODULE:GRANT form.
+	Perm string `gorm:"size:255;not null;uniqueIndex:auth_group_grant"`
+
+	CreatedAt time.Time
+}
+
+// TableName pins the implication table name.
+func (GroupGrant) TableName() string { return "auth_group_grants" }
+
 // APIToken is a bearer credential.
 //
 // Only the SHA-256 digest is stored. A digest is not reversible, so a
@@ -124,3 +156,14 @@ type Profile struct {
 
 // TableName pins the profile table name.
 func (Profile) TableName() string { return "auth_profiles" }
+
+// authModels lists every table this package owns, in dependency order.
+//
+// It is the single source for that list: Service.Models hands it to the
+// application to migrate, and the package's own tests build their fixture
+// schema from it. A table that exists in one place and not the other is
+// either a runtime "no such table" or a test suite that never exercises the
+// thing it just grew.
+func authModels() []any {
+	return []any{Account{}, Group{}, GroupGrant{}, APIToken{}, Profile{}}
+}

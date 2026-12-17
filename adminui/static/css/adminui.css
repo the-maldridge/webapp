@@ -1,0 +1,270 @@
+/* adminui's own styles.
+
+   Scoped under .adm and written from scratch rather than borrowed from a theme,
+   because this module ships inside the framework and cannot know which theme a
+   deployment picked. A screen that assumed Bulma would be unreadable under the
+   builtin theme and a screen that assumed the builtin theme would be ugly under
+   Bulma; a stylesheet with its own vocabulary renders acceptably under either,
+   and it cannot collide with a class name somebody else already used. */
+
+.adm {
+  max-width: 62rem;
+  line-height: 1.5;
+}
+
+.adm-heading {
+  font-size: 1.6rem;
+  font-weight: 600;
+  margin: 0 0 1rem;
+}
+
+.adm-subheading {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 2rem 0 0.5rem;
+}
+
+.adm-section {
+  border-top: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 18%, transparent);
+  padding-top: 0.75rem;
+  margin-top: 2rem;
+}
+
+.adm-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin-top: 1rem;
+}
+
+.adm-panel {
+  flex: 1 1 18rem;
+  min-width: 16rem;
+}
+
+.adm-panel-heading {
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 0 0 0.5rem;
+}
+
+.adm-panel-subheading {
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 1.5rem 0 0.25rem;
+}
+
+.adm-note,
+.adm-empty {
+  font-size: 0.85rem;
+  opacity: 0.75;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.adm-warning {
+  font-weight: 600;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #b26a00;
+  background: color-mix(in srgb, #b26a00 12%, transparent);
+  margin: 0 0 1rem;
+}
+
+.adm-lookup {
+  margin-bottom: 1.5rem;
+}
+
+.adm-lookup-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.adm-field {
+  margin: 0 0 0.75rem;
+}
+
+.adm-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.2rem;
+}
+
+.adm-input {
+  font: inherit;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  min-width: 12rem;
+}
+
+.adm-button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+
+.adm-button:hover {
+  border-color: currentColor;
+}
+
+.adm-button--primary {
+  font-weight: 600;
+  border-color: currentColor;
+}
+
+.adm-button--quiet {
+  font-size: 0.8rem;
+  padding: 0.15rem 0.5rem;
+  opacity: 0.8;
+}
+
+.adm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.adm-list-item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.2rem 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.adm-list--compact li {
+  padding: 0.1rem 0;
+  font-size: 0.9rem;
+}
+
+.adm-mono {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  font-size: 0.9em;
+  word-break: break-all;
+}
+
+.adm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.adm-table th,
+.adm-table td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  vertical-align: baseline;
+}
+
+.adm-table th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
+.adm-row--inactive {
+  opacity: 0.55;
+}
+
+.adm-tag {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  padding: 0 0.3rem;
+  margin-left: 0.3rem;
+}
+
+.adm-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  margin-top: 0.5rem;
+}
+
+.adm-token {
+  font-size: 1.1rem;
+  padding: 0.75rem 1rem;
+  border: 1px dashed color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 0.25rem;
+  user-select: all;
+  margin: 0 0 1rem;
+}
+
+.adm-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 1rem;
+  font-size: 0.9rem;
+  margin: 0 0 1.5rem;
+}
+
+.adm-details dt {
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.adm-details dd {
+  margin: 0;
+}
+
+.adm-actions {
+  margin: 0;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.adm-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.adm-card {
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 0.4rem;
+  padding: 0.6rem 0.9rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.adm-card legend {
+  font-weight: 600;
+  padding: 0 0.3rem;
+}
+
+.adm-check {
+  display: block;
+  padding: 0.2rem 0;
+}
+
+.adm-via {
+  display: block;
+  margin-left: 1.5rem;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}

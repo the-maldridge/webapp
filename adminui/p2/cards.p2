@@ -1,0 +1,14 @@
+<div class="adm-cards">
+  {% for card in cards %}
+  <fieldset class="adm-card">
+    <legend>{{ card.Title }}</legend>
+    {% for box in card.Boxes %}
+    <label class="adm-check">
+      <input type="checkbox" name="permissions" value="{{ box.Value }}"{% if box.Checked %} checked{% endif %}{% if box.Locked %} disabled{% endif %}>
+      {{ box.Label }}
+      {% if box.Via %}<span class="adm-via">via {{ box.Via }}</span>{% endif %}
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% endfor %}
+</div>
