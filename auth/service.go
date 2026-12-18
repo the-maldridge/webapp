@@ -952,22 +952,25 @@ func (m *dbMechanism) UpgradePassword(ctx context.Context, identity, password st
 func burnBcrypt(password string) {
 	// A hash of the empty string is as good as any: the point is the
 	// constant-time work, not the value.
-	_ = bcrypt.CompareHashAndPassword(defaultBurnHash, []byte(password))
+	_ = bcrypt.CompareHashAndPassword(defaultBurnHash(), []byte(password))
 }
 
-// defaultBurnHash is a valid bcrypt sum generated once at package
-// initialization, used only by burnBcrypt.
-var defaultBurnHash = func() []byte {
+// defaultBurnHash returns a valid bcrypt sum, generated the first time it is
+// needed and used only by burnBcrypt. It is not generated at package
+// initialization: that costs a full bcrypt at the configured cost, and every
+// program that imports this package would pay it on every start, including
+// command line clients that never verify a password.
+var defaultBurnHash = sync.OnceValue(func() []byte {
 	sum, err := bcrypt.GenerateFromPassword([]byte("webapp-auth-timing-pad"), bcryptCost)
 	if err != nil {
 		// bcrypt only fails here on a cost outside its range or on
 		// randomness failure, neither of which leaves a usable fallback.
-		// Panicking at init is honest: the timing property cannot be
-		// provided, and silently dropping it would be worse.
+		// Panicking is honest: the timing property cannot be provided,
+		// and silently dropping it would be worse.
 		panic("auth: could not initialize password verification: " + err.Error())
 	}
 	return sum
-}()
+})
 
 // AuthToken looks a token up by digest and resolves it to an identity and its
 // groups. AuthedBy is left unset: the Service stamps it, so that the value

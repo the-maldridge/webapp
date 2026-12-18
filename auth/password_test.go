@@ -315,3 +315,18 @@ func TestProductionSilentWithoutDatabasePasswords(t *testing.T) {
 			logged.String())
 	}
 }
+
+// The padding hash that equalizes the cost of probing an unknown identity is
+// made once, on first use, and never at package initialization, where every
+// program that imports the package would pay for a bcrypt at the full cost
+// whether or not it ever verified a password.
+func TestBurnHashIsMadeOnceAndIsValid(t *testing.T) {
+	first, second := defaultBurnHash(), defaultBurnHash()
+	if !bytes.Equal(first, second) {
+		t.Error("the padding hash changed between calls; it should be made once")
+	}
+	if cost, err := bcrypt.Cost(first); err != nil || cost != bcryptCost {
+		t.Errorf("padding hash cost = %d, %v; want a valid hash at cost %d", cost, err, bcryptCost)
+	}
+	burnBcrypt("anything") // must not panic
+}
