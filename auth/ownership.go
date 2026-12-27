@@ -66,6 +66,7 @@ func (s *Service) ProfileMiddleware() func(http.Handler) http.Handler {
 			}
 
 			ctx := contextWithProfileID(r.Context(), ProfileID(profile.ID))
+			ctx = context.WithValue(ctx, displayNameContextKey{}, profile.DisplayName)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

@@ -13,6 +13,30 @@ the old and new signatures.
 
 ### Added
 
+- **Single sign-on, in a new module `github.com/the-maldridge/webapp/oidc`.**
+  `oidc.New` and `Install` add the authorization code flow with PKCE and
+  `private_key_jwt`, and sign-out at the provider. `oidc/oidctest` is a provider
+  to test against. Back-channel logout is not received yet.
+
+- **What it needed in the core**, usable by any external sign-in:
+  `App.SetSignInRoutes` points themes at your sign-in and sign-out and redirects
+  signed-out browsers there; `auth.WithoutPasswords` removes password logins;
+  a session with `AuthedBy` of `auth.MechanismOIDC` reads its groups from the
+  database on every request; `Service.SetDisplayName`, the `displayName`
+  template variable and `auth.DisplayNameFrom` name an identity that is not fit
+  to print; and `Service.Sealer` encrypts short-lived values. `auth_profiles`
+  gains a `display_name` column.
+
+- **People are shown by name.** `Service.DisplayNames` looks up names for a list
+  of identities, for an application's own pages, and `Service.Profiles` lists
+  the profiles one mechanism established. The access control screens show names
+  beside identities, and list single sign-on users, who have no account.
+
+  **A theme may now fail `themetest.Check`** if it prints `user.Identity` when a
+  name is available; use `displayName|default:user.Identity`. A theme that
+  replaces `adminui` pages will fail `adminuitest.Check` until its copies show
+  `acct.Name`, `subjectName`, and `memberList`.
+
 - **Server-side sessions, off by default.** `auth.WithServerSessions()` records
   each session in a new `auth_sessions` table so that it can be ended before it
   expires. Signing out then makes a copy of the cookie worthless,

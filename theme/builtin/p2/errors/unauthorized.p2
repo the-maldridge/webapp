@@ -3,7 +3,7 @@
 {% block detail %}
 {% if isAuthenticated %}
 <p class="error-explanation">
-  You are signed in as {{ user.Identity }}, which is not enough for this page.
+  You are signed in as {{ displayName|default:user.Identity }}, which is not enough for this page.
 </p>
 {% else %}
 <p class="error-explanation">

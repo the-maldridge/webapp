@@ -138,6 +138,10 @@ func (APIToken) TableName() string { return "auth_api_tokens" }
 // directory is replaced. Applications that need more hang their own model
 // off Profile.ID.
 type Profile struct {
+	// DisplayName is what to show for an identity that is not fit to print.
+	// See SetDisplayName.
+	DisplayName string `gorm:"size:255"`
+
 	ID       uint   `gorm:"primaryKey"`
 	Identity string `gorm:"size:255;uniqueIndex;not null"`
 

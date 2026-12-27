@@ -91,6 +91,10 @@ type App struct {
 	// application has none. InstallAuth sets it.
 	auth *auth.Service
 
+	// signInPath and signOutPath are set by SetSignInRoutes.
+	signInPath  string
+	signOutPath string
+
 	// extensions are middleware appended with Use, spliced into the chain
 	// after the security headers and before the router.
 	extensions []func(http.Handler) http.Handler

@@ -188,7 +188,7 @@ func (s *Service) fromSession(r *http.Request) (User, Session, bool, error) {
 	if err := s.checkSession(r.Context(), session.ID, user.Identity); err != nil {
 		return User{}, Session{}, false, err
 	}
-	if user.AuthedBy == databaseMechanismName {
+	if user.AuthedBy == databaseMechanismName || user.AuthedBy == MechanismOIDC {
 		user.Groups = s.liveGroups(r.Context(), user.Identity)
 	}
 	if user.Groups == nil {

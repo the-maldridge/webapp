@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -107,6 +108,16 @@ func (a *App) InstallAuth(svc *auth.Service) error {
 		// recognises template.HTML at the context boundary and marks the value
 		// safe, so templates write {{ csrfInput }} with no |safe filter and no
 		// possibility of a token carrying markup.
+		if name, ok := auth.DisplayNameFrom(r); ok {
+			ctx["displayName"] = name
+		}
+		if a.signInPath != "" {
+			ctx["signInURL"] = a.signInPath
+		}
+		if a.signOutPath != "" {
+			ctx["signOutURL"] = a.signOutPath
+		}
+
 		ctx["csrfInput"] = template.HTML(auth.CSRFInput(r))
 		ctx["csrfToken"] = auth.CSRF(r)
 	})
@@ -116,6 +127,24 @@ func (a *App) InstallAuth(svc *auth.Service) error {
 
 // AuthService returns the installed authentication service, or nil when the
 // application has none.
+// SetSignInRoutes tells the application where signing in and out happen, for an
+// application that does not serve them at /login and /logout, such as one using
+// single sign-on. Both are local paths.
+//
+// Themes receive them as signInURL and signOutURL. A signed-out browser asking
+// for a guarded page with GET or HEAD is also redirected to signIn, with the
+// page it wanted as the next parameter, where it would otherwise be shown a
+// 401. Every other refusal is unchanged.
+func (a *App) SetSignInRoutes(signIn, signOut string) error {
+	for _, p := range []string{signIn, signOut} {
+		if p == "" || auth.SafeNext(p, "") != p || strings.ContainsAny(p, "?#") {
+			return fmt.Errorf("webapp: %q is not a local path", p)
+		}
+	}
+	a.signInPath, a.signOutPath = signIn, signOut
+	return nil
+}
+
 func (a *App) AuthService() *auth.Service { return a.auth }
 
 // Use appends middleware to the application's chain.
@@ -244,6 +273,13 @@ func (e *permDenial) Error() string { return e.msg }
 func (a *App) renderDenial(w http.ResponseWriter, r *http.Request, d auth.Denial) {
 	status := d.Kind.Status()
 
+	if a.redirectsToSignIn(r, d) {
+		target := a.signInPath + "?next=" + url.QueryEscape(r.URL.RequestURI())
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, target, http.StatusSeeOther)
+		return
+	}
+
 	// 401 carries a challenge so a client that can authenticate by header
 	// knows it may retry. Without it, a correct credential in the wrong shape
 	// produces a response no client can act on. A client whose first stated
@@ -252,7 +288,7 @@ func (a *App) renderDenial(w http.ResponseWriter, r *http.Request, d auth.Denial
 	// which is precisely the page telling that person how to sign in. The
 	// challenge is for machines that read headers; the rendered denial, which
 	// browsers can show, is for browsers.
-	if status == http.StatusUnauthorized && !wantsHTML(r) {
+	if status == http.StatusUnauthorized && !wantsHTML(r) && a.auth.HasPasswords() {
 		w.Header().Set("WWW-Authenticate", `Basic realm="restricted", charset="UTF-8"`)
 	}
 
@@ -287,6 +323,18 @@ func (a *App) renderDenial(w http.ResponseWriter, r *http.Request, d auth.Denial
 
 // prefixCookieName derives a cookie name from the environment prefix so that
 // two applications sharing a host do not share a session.
+// redirectsToSignIn reports whether a refusal is better answered by sending the
+// browser to sign in. Only an anonymous request qualifies: redirecting somebody
+// who is signed in and still refused, as RequireCert does, would loop.
+func (a *App) redirectsToSignIn(r *http.Request, d auth.Denial) bool {
+	return a.signInPath != "" &&
+		d.Kind == auth.DenialNoUser &&
+		(r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		r.URL.Path != a.signInPath &&
+		wantsHTML(r) &&
+		a.auth.Info(r).Via == auth.ViaNone
+}
+
 func prefixCookieName(prefix, name string) string {
 	prefix = strings.TrimSpace(prefix)
 	if prefix == "" || prefix == DefaultEnvPrefix {

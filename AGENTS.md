@@ -14,7 +14,7 @@ end to end.
 ```bash
 gofmt -l .                              # must print nothing
 go vet ./...                            # root module only
-make vet                                # ALL modules: root, examples, blob/s3
+make vet                                # ALL modules: root, examples, blob/s3, oidc
 CGO_ENABLED=1 go test -count=1 ./...    # full suite
 make all                                # fmt, vet, build, test
 make tidy                               # per-module go mod tidy
@@ -23,9 +23,9 @@ make tidy                               # per-module go mod tidy
 `CGO_ENABLED=1` is required: the tests open real SQLite databases in
 `TempDir`. A run without it fails in a way unrelated to your change.
 
-**Never call a change green after testing one module.** There are three: the root,
-`examples/` (`github.com/the-maldridge/webapp/examples`), and `blob/s3/`. Only
-`make vet`, `make build`, and `make test` reach all three. `examples/` is its own
+**Never call a change green after testing one module.** There are four: the root,
+`examples/` (`github.com/the-maldridge/webapp/examples`), `blob/s3/`, and `oidc/`. Only
+`make vet`, `make build`, and `make test` reach all four. `examples/` is its own
 module because it depends on a theme that depends on the framework, so inlining it
 would create a cycle; `blob/s3` is its own module for the reason given below. Both
 resolve the framework through a `replace` directive during development, so
@@ -41,6 +41,10 @@ resolve the framework through a `replace` directive during development, so
   application that imports the framework. Release order is root first, then
   this module against the tag.
 - `github.com/the-maldridge/webapp/examples` — the example application, own module.
+- `github.com/the-maldridge/webapp/oidc` — single sign-on against an OpenID Connect
+  provider, with `oidc/oidctest`, own module: the OIDC libraries belong to
+  applications that use it. It has a `replace` to the parent for development, so
+  release the root first, then raise the required version and tag this module.
 - `github.com/the-maldridge/webapp-bulma` — the Bulma theme, **a different repo**.
   Its templates and vendored CSS are not findable from this checkout.
 - `github.com/the-maldridge/webapp-pico` — the Picocss theme, **a different repo**
@@ -71,6 +75,7 @@ without it the theme resolves by published version.
 | Report a write's result after a redirect | `go doc github.com/the-maldridge/webapp.App.Flash` and `.../auth.Flash`, then DESIGN §7.7 |
 | Stop a background worker or hijacked connections | `go doc github.com/the-maldridge/webapp.Stopper`, then DESIGN §9 |
 | Add an auth mechanism | `go doc github.com/the-maldridge/webapp/auth.WithMechanism` and `...auth.Service.TokenMechanisms`, then DESIGN §7.6 |
+| Sign in with single sign-on | `cd oidc && go doc .`, then DESIGN §7.10 |
 | Add certificate authentication | `go doc github.com/the-maldridge/webapp.WithTLSClientAuth`, `...auth.WithCertMechanism`, `...webapp.App.RequireCert`, then DESIGN §7.8 |
 | Grant something a group file cannot express | `go doc github.com/the-maldridge/webapp/auth.Service.EffectiveGroups`, then DESIGN §7.9 |
 | Edit memberships, implications, or tokens at runtime | `WithModule(adminui.Info)`, then DESIGN §7.9 |
@@ -113,7 +118,8 @@ Mechanism errors are split: an error answering "is this credential correct"
 `ErrUnauthenticated`/`ErrDoesNotExist`) is skipped silently. Anything else, e.g. a
 dead LDAP directory, logs a warning. See `expectedRejection` in `auth/service.go`.
 
-Sessions carry groups, but a session from the database mechanism has them
+Sessions carry groups, but a session from the database mechanism, or from single
+sign-on (`auth.MechanismOIDC`), has them
 re-read from `auth_groups` when it is resolved, so revoking a membership applies
 to the next request (one query per signed-in request; a failed read yields no
 groups). The mechanism name `database` is reserved for this. Groups from other

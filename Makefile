@@ -10,7 +10,8 @@ GO ?= go
 # keeps an example that does not compile from surviving a release. blob/s3 is a
 # module of its own for the opposite reason: it pulls the S3 client, and that
 # dependency tree belongs to the deployments that use it, not to the framework core.
-MODULES := . examples blob/s3
+# oidc is separate for the same reason.
+MODULES := . examples blob/s3 oidc
 
 .PHONY: all generate fmt vet build test race tidy clean
 

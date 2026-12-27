@@ -977,6 +977,30 @@ with "the application has no authentication service" is easier to diagnose than 
 pointer captured at boot.
 
 
+### 7.10 Single sign-on (`webapp/oidc`)
+
+A separate module, so that the OIDC libraries are paid for only by applications that sign in this
+way. It is a client of a provider and never one itself. What it produces is an ordinary session
+whose identity is the ID token's subject, so guards, permissions, and profiles work unchanged. The
+provider's groups and roles are not read: grants are the application's own, in `auth_groups`, and
+are re-read on every request like a database session's.
+
+It requires server-side sessions, because a session the provider ought to be able to end is not
+one that lives only in a cookie. The provider's `sid` and the ID token are kept in
+`oidc_sessions`, beside the session rather than inside `auth`.
+
+Client authentication is `private_key_jwt` with no shared secret. The assertion is built here
+with a one minute lifetime, and the authentication style is stated rather than detected, since
+detection retries and would present a single-use assertion twice. The state, nonce, and PKCE
+verifier travel in one sealed cookie per attempt, so that several tabs can sign in at once, with
+the `__Host-` prefix so that a sibling subdomain cannot plant one.
+
+An opaque identity is not something to show a person. The name claim is recorded on the profile,
+themes print `displayName|default:user.Identity`, and pages listing other people look names up
+with `DisplayNames`. The identity stays visible beside the name wherever an administrator acts on
+it, since two people can share a name. `themetest` enforces the theme half, because a page that
+prints the identity renders perfectly and passes every other check.
+
 ## 8. Routing, middleware, and errors (`webapp`)
 
 ### 8.1 Routing
