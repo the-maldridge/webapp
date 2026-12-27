@@ -28,6 +28,10 @@ const (
 	// LogoutPath ends the session here and at the provider. It only accepts
 	// POST.
 	LogoutPath = "/auth/logout"
+
+	// BackChannelLogoutPath is where the provider posts that a session has
+	// ended. Register it with the provider, which has to be able to reach it.
+	BackChannelLogoutPath = "/auth/backchannel-logout"
 )
 
 // Client signs users in through one provider. Build it with New and attach it
@@ -91,6 +95,7 @@ func (c *Client) Install(app *webapp.App) error {
 		r.Get("/login", c.login)
 		r.Get("/callback", c.callback)
 		r.Post("/logout", c.logout)
+		r.Post("/backchannel-logout", c.backchannelLogout)
 	})
 	return nil
 }

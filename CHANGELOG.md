@@ -31,7 +31,8 @@ the old and new signatures.
 - **Single sign-on, in a new module `github.com/the-maldridge/webapp/oidc`.**
   `oidc.New` and `Install` add the authorization code flow with PKCE and
   `private_key_jwt`, and sign-out at the provider. `oidc/oidctest` is a provider
-  to test against. Back-channel logout is not received yet.
+  to test against. It receives back-channel logout at
+  `oidc.BackChannelLogoutPath`, which the provider has to be told about.
 
 - **What it needed in the core**, usable by any external sign-in:
   `App.SetSignInRoutes` points themes at your sign-in and sign-out and redirects

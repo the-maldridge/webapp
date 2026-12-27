@@ -168,6 +168,55 @@ func (p *Provider) SendWrongNonce() {
 	p.wrongNonce = true
 }
 
+// LogoutToken returns a logout token for a client, as the provider posts to
+// oidc.BackChannelLogoutPath when the user's session ends. An edit may change
+// the claims before they are signed, to make a token that should be refused.
+func (p *Provider) LogoutToken(clientID string, u User, edit ...func(claims map[string]any)) string {
+	p.t.Helper()
+
+	p.mu.Lock()
+	id := p.newID("logout-")
+	p.mu.Unlock()
+
+	now := time.Now()
+	claims := map[string]any{
+		"iss":    p.Issuer(),
+		"aud":    clientID,
+		"iat":    now.Unix(),
+		"exp":    now.Add(2 * time.Minute).Unix(),
+		"jti":    id,
+		"events": map[string]any{"http://schemas.openid.net/event/backchannel-logout": map[string]any{}},
+	}
+	if u.Subject != "" {
+		claims["sub"] = u.Subject
+	}
+	if u.SessionID != "" {
+		claims["sid"] = u.SessionID
+	}
+	for _, fn := range edit {
+		fn(claims)
+	}
+
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: p.key.key},
+		(&jose.SignerOptions{}).WithType("logout+jwt").WithHeader("kid", p.key.ID()))
+	if err != nil {
+		p.t.Fatalf("oidctest: %v", err)
+	}
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		p.t.Fatalf("oidctest: %v", err)
+	}
+	signed, err := signer.Sign(payload)
+	if err != nil {
+		p.t.Fatalf("oidctest: %v", err)
+	}
+	token, err := signed.CompactSerialize()
+	if err != nil {
+		p.t.Fatalf("oidctest: %v", err)
+	}
+	return token
+}
+
 // Authorize plays the browser's part at the provider. Given the URL the
 // application redirected to, it returns the path and query the provider sends
 // the browser back to.

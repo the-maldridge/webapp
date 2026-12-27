@@ -29,9 +29,12 @@
 // application's sign-in and sign-out links at them. The oidctest package is a
 // provider to test against.
 //
+// BackChannelLogoutPath receives the provider's notice that a session has
+// ended, so that signing out there, or being signed out by an administrator,
+// ends the session here. It only works if the provider is told the address and
+// can reach it. Without that a session lasts until it expires.
+//
 // # What it does not do
 //
-// Back-channel logout is not received yet: signing out at the provider leaves
-// this application's session until it expires. Access tokens are neither kept
-// nor checked, and there are no refresh tokens.
+// Access tokens are neither kept nor checked, and there are no refresh tokens.
 package oidc

@@ -12,7 +12,7 @@ type Session struct {
 
 	// ProviderSID is the provider's "sid" claim, when it sends one. It is
 	// how a logout from the provider will name this session.
-	ProviderSID string `gorm:"size:255;index"`
+	ProviderSID string `gorm:"column:provider_sid;size:255;index"`
 
 	Subject string `gorm:"size:255;not null;index"`
 

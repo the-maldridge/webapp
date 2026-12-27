@@ -41,7 +41,8 @@ type Config struct {
 	// such as "https://tasks.example.org". The redirect URIs are built from
 	// it and never from a request's Host header. Register
 	// ExternalURL+CallbackPath as the redirect URI and ExternalURL+"/" as the
-	// post-logout redirect URI.
+	// post-logout redirect URI, and ExternalURL+BackChannelLogoutPath as the
+	// back-channel logout URI.
 	ExternalURL string
 
 	// Scopes to request. Empty means "openid profile". "openid" is added if
