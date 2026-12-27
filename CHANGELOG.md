@@ -11,6 +11,10 @@ the old and new signatures.
 
 ## Unreleased
 
+## v0.0.6 - 2026-12-27
+
+The new `oidc` module is tagged separately, as `oidc/v0.0.1`.
+
 ### Added
 
 - **HTTP Basic can be turned off.** `auth.WithoutBasicAuth` leaves passwords
