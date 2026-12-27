@@ -13,6 +13,17 @@ the old and new signatures.
 
 ### Added
 
+- **HTTP Basic can be turned off.** `auth.WithoutBasicAuth` leaves passwords
+  working in the login handler and `Authenticate`, ignores `Authorization:
+  Basic`, and stops inviting it on a 401. Without the option nothing changes.
+- **Applications can issue their own sessions.** `auth.WithSessionMechanism`
+  declares the `AuthedBy` an application passes to `IssueSession`. Those
+  sessions read their groups from the database on every request, and `adminui`
+  lists the people who have them.
+- **More on the sign-in page.** `login.p2` takes `usernameLabel`,
+  `signInProviders` and `signInLinks` (`webapp.SignInLink`). `themetest.Check`
+  now fails a theme that does not render them.
+
 - **Single sign-on, in a new module `github.com/the-maldridge/webapp/oidc`.**
   `oidc.New` and `Install` add the authorization code flow with PKCE and
   `private_key_jwt`, and sign-out at the provider. `oidc/oidctest` is a provider

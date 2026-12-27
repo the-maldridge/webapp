@@ -126,3 +126,10 @@ func TestThemetestFlashMatchesAuth(t *testing.T) {
 		t.Errorf("themetest.FlashKinds = %v, auth's kinds are %v", themetest.FlashKinds, kinds)
 	}
 }
+
+// TestThemetestSignInLinkMatches keeps the other mirror in step.
+func TestThemetestSignInLinkMatches(t *testing.T) {
+	if !reflect.TypeOf(themetest.SignInLink{}).ConvertibleTo(reflect.TypeOf(webapp.SignInLink{})) {
+		t.Error("themetest.SignInLink and webapp.SignInLink differ")
+	}
+}

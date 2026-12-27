@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -115,6 +116,12 @@ type Service struct {
 
 	// serverSessions records issued sessions so they can be revoked.
 	serverSessions bool
+
+	// sessionMechanisms are the names declared with WithSessionMechanism.
+	sessionMechanisms []string
+
+	// noBasicAuth is set by WithoutBasicAuth.
+	noBasicAuth bool
 
 	// lastPrune is when expired session rows were last deleted, in Unix
 	// nanoseconds.
@@ -359,6 +366,11 @@ func New(d *db.DB, opts ...Option) (*Service, error) {
 	for _, opt := range opts {
 		if err := opt(s); err != nil {
 			return nil, err
+		}
+	}
+	for _, m := range s.mechanisms {
+		if slices.Contains(s.sessionMechanisms, m.Name()) {
+			return nil, fmt.Errorf("auth: %q is both a password mechanism and a session mechanism", m.Name())
 		}
 	}
 	if err := s.applySettings(); err != nil {

@@ -22,6 +22,38 @@ import (
 // identity apply to it and revoking one takes effect at once.
 const MechanismOIDC = "oidc"
 
+// WithSessionMechanism declares a name the application itself issues sessions
+// under, as the AuthedBy it passes to IssueSession. It is for a sign-in the
+// Mechanism interface cannot express, such as one where what is typed is not
+// the identity.
+//
+// Such a session is treated as a single sign-on session is: its groups are read
+// from the store on every request, so HasPerm and HasGroup see grants and
+// revocations, and the access control screen lists the people who have one.
+// Call SetDisplayName at sign-in, which is also what puts them in that list.
+//
+// Declare only a name that identifies people whose groups the database holds.
+// Any groups sealed into such a session are ignored.
+func WithSessionMechanism(name string) Option {
+	return func(s *Service) error {
+		switch name {
+		case "":
+			return errors.New("auth: WithSessionMechanism needs a name")
+		case databaseMechanismName, MechanismOIDC:
+			return fmt.Errorf("auth: WithSessionMechanism: %q is reserved", name)
+		}
+		s.sessionMechanisms = append(s.sessionMechanisms, name)
+		return nil
+	}
+}
+
+// SessionMechanisms returns the names whose sessions have no password mechanism
+// of their own but read their groups from the store: MechanismOIDC and those
+// declared with WithSessionMechanism. Profiles lists the people of each.
+func (s *Service) SessionMechanisms() []string {
+	return append([]string{MechanismOIDC}, s.sessionMechanisms...)
+}
+
 // maxDisplayName bounds what SetDisplayName stores, in characters.
 const maxDisplayName = 255
 
@@ -34,6 +66,24 @@ func WithoutPasswords() Option {
 		return nil
 	}
 }
+
+// WithoutBasicAuth stops requests being authenticated by an Authorization:
+// Basic header, while passwords go on working through Authenticate and the
+// login handler.
+//
+// It is for an application whose sign-in handler does something that a header
+// would walk past: throttling, a second factor, or checks on the person before
+// a session is issued. API tokens are not affected.
+func WithoutBasicAuth() Option {
+	return func(s *Service) error {
+		s.noBasicAuth = true
+		return nil
+	}
+}
+
+// BasicAuth reports whether an Authorization: Basic header can authenticate a
+// request, which is what decides whether a 401 invites one.
+func (s *Service) BasicAuth() bool { return !s.noBasicAuth && s.HasPasswords() }
 
 // HasPasswords reports whether any password mechanism is installed.
 func (s *Service) HasPasswords() bool { return len(s.mechanisms) > 0 }

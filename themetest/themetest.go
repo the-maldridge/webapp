@@ -82,6 +82,11 @@ func Check(t *testing.T, name string, tree fs.FS, static fs.FS, required []strin
 	t.Run(name+"/flash-rendered", func(t *testing.T) {
 		checkFlash(t, name, tree)
 	})
+	t.Run(name+"/sign-in-options", func(t *testing.T) {
+		for _, problem := range signInProblems(name, tree) {
+			t.Error(problem)
+		}
+	})
 	t.Run(name+"/names-preferred", func(t *testing.T) {
 		for _, problem := range nameProblems(name, tree) {
 			t.Error(problem)

@@ -110,6 +110,21 @@ type DenialHandler func(http.ResponseWriter, *http.Request, Denial)
 // a client can do with a challenge is decided by what it is, and the only
 // thing a server gets to know about that is what it asked for.
 func defaultDenialHandler(w http.ResponseWriter, r *http.Request, d Denial) {
+	writeDenial(w, r, d, true)
+}
+
+// denialHandler is the default, with the Basic challenge only where a Basic
+// credential would be accepted.
+func denialHandler(challenge bool) DenialHandler {
+	if challenge {
+		return defaultDenialHandler
+	}
+	return func(w http.ResponseWriter, r *http.Request, d Denial) {
+		writeDenial(w, r, d, false)
+	}
+}
+
+func writeDenial(w http.ResponseWriter, r *http.Request, d Denial, challenge bool) {
 	body := `{"error":"` + jsonEscape(d.Error()) + `"`
 	if d.Kind == DenialForbidden && d.Perm.Module != "" {
 		body += `,"required":"` + jsonEscape(d.Perm.String()) + `"`
@@ -119,7 +134,7 @@ func defaultDenialHandler(w http.ResponseWriter, r *http.Request, d Denial) {
 	header := w.Header()
 	header.Set("Content-Type", "application/json; charset=utf-8")
 	header.Set("Cache-Control", "no-store")
-	if d.Kind == DenialNoUser && !wantsHTML(r) {
+	if challenge && d.Kind == DenialNoUser && !wantsHTML(r) {
 		header.Set("WWW-Authenticate", `Basic realm="restricted", charset="UTF-8"`)
 	}
 	w.WriteHeader(d.Kind.Status())

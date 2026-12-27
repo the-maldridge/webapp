@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -188,7 +189,7 @@ func (s *Service) fromSession(r *http.Request) (User, Session, bool, error) {
 	if err := s.checkSession(r.Context(), session.ID, user.Identity); err != nil {
 		return User{}, Session{}, false, err
 	}
-	if user.AuthedBy == databaseMechanismName || user.AuthedBy == MechanismOIDC {
+	if user.AuthedBy == databaseMechanismName || slices.Contains(s.SessionMechanisms(), user.AuthedBy) {
 		user.Groups = s.liveGroups(r.Context(), user.Identity)
 	}
 	if user.Groups == nil {
@@ -240,6 +241,9 @@ func (s *Service) fromBearer(r *http.Request) (User, bool, error) {
 // advice is to ignore a malformed header, and it is correct: answering it is a
 // way to learn something.
 func (s *Service) fromBasic(r *http.Request) (User, bool, error) {
+	if s.noBasicAuth {
+		return User{}, false, nil
+	}
 	identity, password, ok := r.BasicAuth()
 	if !ok || identity == "" || password == "" {
 		return User{}, false, nil

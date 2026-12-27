@@ -120,20 +120,22 @@ func (m *module) uiUsers(w http.ResponseWriter, r *http.Request, svc *auth.Servi
 			found[identity].Sources = append(found[identity].Sources, list.Mechanism)
 		}
 	}
-	for offset := 0; ; offset += accountsPage {
-		profiles, err := svc.Profiles(r.Context(), auth.MechanismOIDC, accountsPage, offset)
-		if err != nil {
-			m.app.Fail(w, r, http.StatusInternalServerError, err)
-			return
-		}
-		for _, p := range profiles {
-			if found[p.Identity] == nil {
-				found[p.Identity] = &accountRow{Identity: p.Identity}
+	for _, mechanism := range svc.SessionMechanisms() {
+		for offset := 0; ; offset += accountsPage {
+			profiles, err := svc.Profiles(r.Context(), mechanism, accountsPage, offset)
+			if err != nil {
+				m.app.Fail(w, r, http.StatusInternalServerError, err)
+				return
 			}
-			found[p.Identity].Sources = append(found[p.Identity].Sources, auth.MechanismOIDC)
-		}
-		if len(profiles) < accountsPage {
-			break
+			for _, p := range profiles {
+				if found[p.Identity] == nil {
+					found[p.Identity] = &accountRow{Identity: p.Identity}
+				}
+				found[p.Identity].Sources = append(found[p.Identity].Sources, mechanism)
+			}
+			if len(profiles) < accountsPage {
+				break
+			}
 		}
 	}
 	names, err := svc.DisplayNames(r.Context(), slices.Collect(maps.Keys(found)))

@@ -294,7 +294,7 @@ func (s *Service) applySettings() error {
 	s.flashCodec = flashCodec
 
 	if s.deny == nil {
-		s.deny = defaultDenialHandler
+		s.deny = denialHandler(s.BasicAuth())
 	}
 
 	// Requirements are the application's to state, so an unstated policy is a

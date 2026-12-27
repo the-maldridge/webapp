@@ -288,7 +288,7 @@ func (a *App) renderDenial(w http.ResponseWriter, r *http.Request, d auth.Denial
 	// which is precisely the page telling that person how to sign in. The
 	// challenge is for machines that read headers; the rendered denial, which
 	// browsers can show, is for browsers.
-	if status == http.StatusUnauthorized && !wantsHTML(r) && a.auth.HasPasswords() {
+	if status == http.StatusUnauthorized && !wantsHTML(r) && a.auth.BasicAuth() {
 		w.Header().Set("WWW-Authenticate", `Basic realm="restricted", charset="UTF-8"`)
 	}
 

@@ -313,7 +313,7 @@ The per-template contract, since a theme has to satisfy it and cannot read it of
 | Template | Blocks a consumer may fill | Variables, and who supplies them |
 |---|---|---|
 | `base.p2` | `title`, `head`, `bodyclass`, `header`, `content`, `footer` | `siteTitle`, `buildVersion`, `flash` (`Kind`/`Message`, present only when one is pending, and must be rendered: §7.7) (framework). Owns the `<link>` to its own stylesheet, and includes `@core/fragments/nav.p2` |
-| `login.p2` | `title`, `content` | `loginError`, `action`, `username`, `next` (application), `csrfInput`, `siteTitle` (framework) |
+| `login.p2` | `title`, `content` | `loginError`, `action`, `username`, `next`, `usernameLabel`, `signInProviders`, `signInLinks` (application), `csrfInput`, `siteTitle` (framework) |
 | `fragments/nav.p2` | fragment, no blocks | `navElements` (`Base`/`Href`/`Icon`/`Label`/`Children`), `pageBase`, `isAuthenticated`, `csrfInput`, `user.Identity`, `signInURL`, `signOutURL` (framework) |
 | `errors/base.p2` | `title`, `content`, `detail` (left empty, for its children) | `status`, `statusText`, `requestId`, `siteTitle` (framework), `errorDetail` (framework, debug only) |
 | `errors/notfound.p2` | `detail` | none beyond the skeleton |
@@ -859,6 +859,10 @@ agent work and made every log line, audit trail, and revocation story about a *h
 lie about what credential was used. The chain in `resolve` runs session, then Basic, then bearer
 token, then certificate, so installing certificate support cannot change what a request that
 already authenticated resolves to.
+
+`WithoutBasicAuth` takes Basic out of that chain without removing passwords. An application that
+throttles or checks people in its sign-in handler needs it, because a header otherwise reaches every
+guarded route without passing the handler.
 
 **Hosts are not people.** A certificate usually names a machine, and a machine principal that
 acquires a session cookie behaves like a person forever after, from a jar it no longer controls.

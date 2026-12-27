@@ -44,7 +44,7 @@
     {{ csrfInput }}
 
     <label class="field">
-      <span class="field-label">Username</span>
+      <span class="field-label">{{ usernameLabel|default:"Username" }}</span>
       <input
         type="text"
         name="username"
@@ -68,5 +68,17 @@
 
     <button type="submit" class="button button--primary">Sign in</button>
   </form>
+
+  {% if signInProviders %}
+  <ul class="login-options">
+    {% for p in signInProviders %}<li><a class="button" href="{{ p.Href }}">{{ p.Label }}</a></li>{% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if signInLinks %}
+  <ul class="login-options">
+    {% for l in signInLinks %}<li><a href="{{ l.Href }}">{{ l.Label }}</a></li>{% endfor %}
+  </ul>
+  {% endif %}
 </section>
 {% endblock %}

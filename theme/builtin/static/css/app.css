@@ -180,6 +180,14 @@ select {
 
 .login-heading { margin-top: 0; }
 
+.login-options {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+
+.login-options li + li { margin-top: 0.5rem; }
+
 /* A login graphic is the application's own artwork at whatever size it ships,
    so it is bounded by the card rather than allowed to set the card's width. */
 .login-brand {
