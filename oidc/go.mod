@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/go-jose/go-jose/v4 v4.1.9
-	github.com/the-maldridge/webapp v0.0.5
+	github.com/the-maldridge/webapp v0.0.6
 	golang.org/x/oauth2 v0.38.0
 )
 
@@ -45,5 +45,3 @@ require (
 	gorm.io/driver/sqlite v1.6.0 // indirect
 	gorm.io/gorm v1.31.2 // indirect
 )
-
-replace github.com/the-maldridge/webapp => ../
