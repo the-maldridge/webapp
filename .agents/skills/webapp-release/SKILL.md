@@ -1,16 +1,17 @@
 ---
 name: webapp-release
-description: Use when cutting a release of the webapp framework, when tagging a version of webapp, blob/s3, or a theme, when updating CHANGELOG.md for a release, when re-pinning the example module or a theme after a tag, or when writing GitHub releases for those tags.
+description: Use when cutting a release of the webapp framework, when tagging a version of webapp, blob/s3, oidc, or a theme, when updating CHANGELOG.md for a release, when re-pinning the example module or a theme after a tag, or when writing GitHub releases for those tags.
 ---
 
 # Cut a release of webapp
 
-A release is up to four tags in three repositories, plus the example module's re-pin:
+A release is up to five tags in three repositories, plus the example module's re-pin:
 
 | Module | Repository | Tag form |
 |---|---|---|
 | `github.com/the-maldridge/webapp` | this one | `v<version>` |
 | `github.com/the-maldridge/webapp/blob/s3` | this one, nested module | `blob/s3/v<version>` |
+| `github.com/the-maldridge/webapp/oidc` | this one, nested module | `oidc/v<version>` |
 | `github.com/the-maldridge/webapp-bulma` | its own (sibling clone `../webapp-bulma`) | `v<version>` |
 | `github.com/the-maldridge/webapp-pico` | its own (sibling clone `../webapp-pico`) | `v<version>` |
 | `github.com/the-maldridge/webapp/examples` | this one | never tagged; re-pinned last |
@@ -18,22 +19,22 @@ A release is up to four tags in three repositories, plus the example module's re
 It is alpha software: until `v1.0.0` a breaking change may ship under any position of
 `[major].[minor].[patch]`. **Take every number from the person asking**, and do not derive
 one from semantic versioning. Ask for all of them in one question at the start: the root,
-each theme that will be re-tagged, and `blob/s3` (its first tag was `blob/s3/v0.0.1`,
-versioned independently of the root). Give the last published tag of each so they can choose.
+each theme that will be re-tagged, `blob/s3` (its first tag was `blob/s3/v0.0.1`,
+versioned independently of the root), and `oidc` (likewise independent). Give the last published tag of each so they can choose.
 State every number you cut in the report.
 
 Tagging, pushing, and publishing GitHub releases are each done only when asked. "Cut the
-release" covers tagging the root. The sub-modules and themes cannot be re-pinned until the
+release" covers tagging the root. The nested modules and themes cannot be re-pinned until the
 root tag is *pushed*, so stop there and ask unless pushing was already authorized.
 
 ## 1. Before the root tag
 
-1. **Green across all three modules, and tidy:**
+1. **Green across all four modules, and tidy:**
    ```bash
    make all && make tidy && git status --short
-   for m in . examples blob/s3; do (cd $m && GOWORK=off go mod tidy -diff) || echo "untidy: $m"; done
+   for m in . examples blob/s3 oidc; do (cd $m && GOWORK=off go mod tidy -diff) || echo "untidy: $m"; done
    ```
-   `make all` is fmt, vet, build, and test over the root, `examples/`, and `blob/s3/`. A tidy
+   `make all` is fmt, vet, build, and test over the root, `examples/`, `blob/s3/`, and `oidc/`. A tidy
    that changes a `go.sum` is a finding to commit before tagging. `go.work` can hide it, which
    is why the second line turns the workspace off.
 
@@ -82,14 +83,14 @@ root tag is *pushed*, so stop there and ask unless pushing was already authorize
 
 7. **Dependencies resolve to tags:**
    ```bash
-   grep -nE 'v[0-9]+\.[0-9]+\.[0-9]+-0\.' go.mod examples/go.mod blob/s3/go.mod   # pseudo-versions
-   grep -n '^replace' go.mod examples/go.mod blob/s3/go.mod                       # dev redirects
+   grep -nE 'v[0-9]+\.[0-9]+\.[0-9]+-0\.' go.mod examples/go.mod blob/s3/go.mod oidc/go.mod   # pseudo-versions
+   grep -n '^replace' go.mod examples/go.mod blob/s3/go.mod oidc/go.mod           # dev redirects
    ```
    A *direct* dependency on a pseudo-version means the public API names an untagged commit
    of someone else's repository: get it tagged and `go get <dep>@<tag>` first. An
    *indirect* one inherited unchanged from the previous release, pinned by an upstream
    (e.g. `jackc/pgservicefile` through pgx), is not ours to fix. Note it and go on.
-   The `replace` in `examples/` and `blob/s3/` (and `blob/s3`'s placeholder `v0.0.0`
+   The `replace` in `examples/`, `oidc/`, and `blob/s3/` (and `blob/s3`'s placeholder `v0.0.0`
    require) is expected here; it is removed in section 3.
 
 8. **Themes pass against the framework you are about to tag.** With the workspace pointing
@@ -105,8 +106,8 @@ root tag is *pushed*, so stop there and ask unless pushing was already authorize
 ## 2. Tag and push the root
 
 1. Move `## Unreleased` into `## v<version> - <date>`, leave a fresh empty
-   `## Unreleased` above it, and if `blob/s3` is in this release say in its entry that it
-   is tagged separately. Commit as `Release v<version>`.
+   `## Unreleased` above it, and if `blob/s3` or `oidc` is in this release say in its entry
+   that it is tagged separately. Commit as `Release v<version>`.
 2. `git tag -a v<version> -m "webapp v<version>"`. Use annotated tags only; they carry the
    date and the tagger.
 3. Before pushing, `git log --oneline origin/master..master`. The remote can be well
@@ -146,7 +147,18 @@ the workspace every check passes against the local checkout and proves nothing.
    unless the workspace is present. A change that spans both needs the `replace` back until
    the next tag.
 
-3. **`examples`**, last, because it pins the framework, a theme, and `blob/s3` if it imports
+3. **`oidc`**, the same way. It requires a real version, but one that predates what it
+   uses, so it does not build against the proxy until this step:
+   ```bash
+   cd oidc
+   go mod edit -dropreplace github.com/the-maldridge/webapp \
+              -require=github.com/the-maldridge/webapp@v<version>
+   GOWORK=off go mod tidy && GOWORK=off go vet ./... && GOWORK=off CGO_ENABLED=1 go test -count=1 ./...
+   ```
+   Commit, `git tag -a oidc/v<oidc-version> -m "webapp/oidc v<oidc-version>"`, push, and
+   confirm with `go list -m`.
+
+4. **`examples`**, last, because it pins the framework, a theme, and `blob/s3` if it imports
    it:
    ```bash
    cd examples
@@ -154,7 +166,7 @@ the workspace every check passes against the local checkout and proves nothing.
    GOWORK=off go get github.com/the-maldridge/webapp@v<version> github.com/the-maldridge/webapp-bulma@v<bulma-version>
    GOWORK=off go mod tidy
    ```
-   Then from the root, `GOWORK=off make vet build test`, which covers all three modules
+   Then from the root, `GOWORK=off make vet build test`, which covers all four modules
    against what was published. Commit and push; no tag.
 
 **Drop every `replace` before `go get`.** With it in place `go get` writes the new version
@@ -171,6 +183,8 @@ One per tag, titled with the tag (`blob/s3 v0.0.1` for the nested module), all c
 - **`blob/s3`**: what the module is, the `go get` line, the framework version it requires,
   and how to run its live-bucket tests. Pass `--latest=false`, or it takes the Latest badge
   from the root release in the same repository.
+- **`oidc`**: the same as `blob/s3`, with what a provider has to be told. Pass
+  `--latest=false`.
 - **Themes** have no changelog. Write the notes from `git log <prev-tag>..<new-tag>` bodies,
   grouped as Added/Changed, and state the framework version they now require.
 

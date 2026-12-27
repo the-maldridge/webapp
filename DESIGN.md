@@ -92,6 +92,7 @@ webapp/                App, options, config, router, middleware, render funnel, 
 webapp/db/             driver selection, pooling, pragmas, AutoMigrate + versioned migrations, upsert, paging
 webapp/auth/           service, mechanism chain, hardened cookies, CSRF, permissions, guards, login handlers
 webapp/tmpl/           namespaced multi-loader, shared context, error adaptation, filters
+webapp/oidc/           single sign-on client, a module of its own so the OIDC libraries stay out of the core
 webapp/themetest/      the theme contract, runnable from a theme's own test suite
 webapp/theme/builtin/  default theme: base and login templates, error pages, nav fragment, static assets
 webapp/webapptest/     test applications: disposable database, real auth, handler-driven client
@@ -992,6 +993,12 @@ are re-read on every request like a database session's.
 It requires server-side sessions, because a session the provider ought to be able to end is not
 one that lives only in a cookie. The provider's `sid` and the ID token are kept in
 `oidc_sessions`, beside the session rather than inside `auth`.
+
+The provider can end a session by back-channel logout: a signed token posted to
+`BackChannelLogoutPath`, with no browser involved and so no cookie or CSRF token. The signature
+is the only credential. A token naming a `sid` ends that session, and one naming only a subject
+ends all of that person's. A failure to revoke answers 500 so that the provider tries again. Token
+IDs are not remembered, because replaying a logout can only sign the same person out.
 
 Client authentication is `private_key_jwt` with no shared secret. The assertion is built here
 with a one minute lifetime, and the authentication style is stated rather than detected, since

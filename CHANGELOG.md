@@ -18,15 +18,20 @@ the old and new signatures.
   Basic`, and stops inviting it on a 401. Without the option nothing changes.
 - **Disable and sign-out on the `adminui` user page.** An account can be
   disabled and enabled, and, with server-side sessions, an identity can be
-  signed out of every device. A theme that replaces `user.p2` needs the same
-  forms to pass `adminuitest.Check`.
+  signed out of every device.
+
+  **Breaking (for theme test suites):** a theme that replaces `user.p2` needs
+  the same forms to pass `adminuitest.Check`. Such a theme must require this
+  release, or its new forms post to routes that do not exist.
 - **Applications can issue their own sessions.** `auth.WithSessionMechanism`
   declares the `AuthedBy` an application passes to `IssueSession`. Those
   sessions read their groups from the database on every request, and `adminui`
   lists the people who have them.
 - **More on the sign-in page.** `login.p2` takes `usernameLabel`,
-  `signInProviders` and `signInLinks` (`webapp.SignInLink`). `themetest.Check`
-  now fails a theme that does not render them.
+  `signInProviders` and `signInLinks` (`webapp.SignInLink`).
+
+  **Breaking (for theme test suites):** `themetest.Check` now fails a theme
+  that does not render them.
 
 - **Single sign-on, in a new module `github.com/the-maldridge/webapp/oidc`.**
   `oidc.New` and `Install` add the authorization code flow with PKCE and
@@ -48,10 +53,11 @@ the old and new signatures.
   the profiles one mechanism established. The access control screens show names
   beside identities, and list single sign-on users, who have no account.
 
-  **A theme may now fail `themetest.Check`** if it prints `user.Identity` when a
-  name is available; use `displayName|default:user.Identity`. A theme that
-  replaces `adminui` pages will fail `adminuitest.Check` until its copies show
-  `acct.Name`, `subjectName`, and `memberList`.
+  **Breaking (for theme test suites):** `themetest.Check` now fails a theme
+  that prints `user.Identity` when a name is available; use
+  `displayName|default:user.Identity`. A theme that replaces `adminui` pages
+  will fail `adminuitest.Check` until its copies show `acct.Name`,
+  `subjectName`, and `memberList`.
 
 - **Server-side sessions, off by default.** `auth.WithServerSessions()` records
   each session in a new `auth_sessions` table so that it can be ended before it
@@ -67,13 +73,22 @@ the old and new signatures.
   be revoked, until they expire. Turning it off again signs out whoever was
   issued a revocable session.
 
-  `Service.Models()` includes the new table whether or not the option is used. An
-  application that writes its own migrations needs to add it.
+  **Breaking (for applications that write their own migrations):**
+  `Service.Models()` includes `auth_sessions` whether or not the option is used,
+  and `auth_profiles` has the new `display_name` column. Add both. Applications
+  that migrate from `Models()` need do nothing.
 
 ### Changed
 
 - `Service.Issue` now refuses an identity that is only whitespace, rather than
   issuing a cookie that no request would accept.
+
+### Fixed
+
+- **Importing `auth` no longer costs a bcrypt at start.** The hash that hides
+  whether an identity exists was made by a package initializer, which added
+  about 185ms to every launch, command line clients included. It is now made on
+  first use.
 
 ## v0.0.5 - 2026-12-17
 

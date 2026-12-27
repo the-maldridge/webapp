@@ -23,8 +23,9 @@ The example application is a module of its own, and the Bulma theme is a separat
 repository, `github.com/the-maldridge/webapp-bulma`, that imports this one. The S3
 blob backend, `github.com/the-maldridge/webapp/blob/s3`, is a module of its own too,
 so the object-store client only lands in the dependency tree of applications that use it.
+Single sign-on, `github.com/the-maldridge/webapp/oidc`, is separate for the same reason.
 
 ```bash
-make all        # fmt, vet, build, test, across both modules
+make all        # fmt, vet, build, test, across every module
 CGO_ENABLED=1 go test -count=1 ./...   # one module; SQLite needs cgo
 ```
