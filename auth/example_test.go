@@ -496,3 +496,19 @@ func ExampleWithCertCSRFExemption() {
 	}
 	fmt.Println(svc.CertCSRFExempt())
 }
+
+// Server-side sessions make signing out, and signing somebody else out, take
+// effect on the server rather than only in the browser.
+func ExampleWithServerSessions() {
+	var database *db.DB // opened with the Service's Models()
+
+	svc, err := auth.New(database, auth.WithServerSessions())
+	if err != nil {
+		return
+	}
+
+	// Sign one person out everywhere, for instance after a password reset.
+	if err := svc.RevokeSessions(context.Background(), "ada"); err != nil {
+		return
+	}
+}

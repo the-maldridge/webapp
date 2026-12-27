@@ -23,6 +23,10 @@ import (
 type Session struct {
 	Expires time.Time
 	User    authware.User
+
+	// ID names the server's record of this session. It is empty unless the
+	// service was built with WithServerSessions.
+	ID string `json:",omitempty"`
 }
 
 // sessionKeySize is the minimum entropy demanded of a session key in

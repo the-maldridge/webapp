@@ -11,6 +11,30 @@ the old and new signatures.
 
 ## Unreleased
 
+### Added
+
+- **Server-side sessions, off by default.** `auth.WithServerSessions()` records
+  each session in a new `auth_sessions` table so that it can be ended before it
+  expires. Signing out then makes a copy of the cookie worthless,
+  `Service.RevokeSessions` signs an identity out everywhere, and disabling or
+  deleting an account ends its sessions. `Service.IssueSession` returns a
+  session's ID, `AuthInfo.SessionID` reports it, `Service.RevokeSession` ends
+  one, and `Service.EndSession` is what `LogoutHandler` now does, for
+  applications with their own. The cost is one query per signed-in request, and
+  a session that cannot be checked is refused.
+
+  Turning the option on signs nobody out: older cookies keep working, and cannot
+  be revoked, until they expire. Turning it off again signs out whoever was
+  issued a revocable session.
+
+  `Service.Models()` includes the new table whether or not the option is used. An
+  application that writes its own migrations needs to add it.
+
+### Changed
+
+- `Service.Issue` now refuses an identity that is only whitespace, rather than
+  issuing a cookie that no request would accept.
+
 ## v0.0.5 - 2026-12-17
 
 v0.0.4 is retracted. Its tag was removed shortly after it was published, and

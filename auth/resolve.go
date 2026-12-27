@@ -74,6 +74,11 @@ type AuthInfo struct {
 	// NotAfter for a client certificate. Zero for header-authenticated
 	// requests, which are re-verified every time.
 	Expires time.Time
+
+	// SessionID names the server-side record of the session that
+	// authenticated the request. It is empty for every other Via, and for a
+	// session that has no record; see WithServerSessions.
+	SessionID string
 }
 
 // infoContextKey is the private key AuthInfo travels under. Private so that a
@@ -124,8 +129,8 @@ func infoFromContext(ctx context.Context) (AuthInfo, bool) {
 func (s *Service) resolve(r *http.Request) AuthInfo {
 	var failures []error
 
-	if user, expires, ok, err := s.fromSession(r); ok {
-		return AuthInfo{User: user, Via: ViaSession, Expires: expires}
+	if user, session, ok, err := s.fromSession(r); ok {
+		return AuthInfo{User: user, Via: ViaSession, Expires: session.Expires, SessionID: session.ID}
 	} else if err != nil {
 		failures = append(failures, err)
 	}
@@ -159,17 +164,17 @@ func (s *Service) resolve(r *http.Request) AuthInfo {
 // and whether a failure is worth logging. A cookie that simply does not
 // decrypt is the ordinary condition of a browser whose session expired, and
 // logging it would bury the interesting lines in noise.
-func (s *Service) fromSession(r *http.Request) (User, time.Time, bool, error) {
+func (s *Service) fromSession(r *http.Request) (User, Session, bool, error) {
 	value, ok := readSessionValue(r, s.policy.Name)
 	if !ok {
-		return User{}, time.Time{}, false, nil
+		return User{}, Session{}, false, nil
 	}
 	session, opened := s.codec.open(value)
 	if !opened {
-		return User{}, time.Time{}, false, nil
+		return User{}, Session{}, false, nil
 	}
 	if session.Expires.IsZero() || !s.now().Before(session.Expires) {
-		return User{}, time.Time{}, false, nil
+		return User{}, Session{}, false, nil
 	}
 
 	// Normalized before the emptiness check, not after: a payload naming
@@ -178,7 +183,10 @@ func (s *Service) fromSession(r *http.Request) (User, time.Time, bool, error) {
 	user := session.User
 	user.Identity = normalizeIdentity(user.Identity)
 	if user.Identity == "" {
-		return User{}, time.Time{}, false, nil
+		return User{}, Session{}, false, nil
+	}
+	if err := s.checkSession(r.Context(), session.ID, user.Identity); err != nil {
+		return User{}, Session{}, false, err
 	}
 	if user.AuthedBy == databaseMechanismName {
 		user.Groups = s.liveGroups(r.Context(), user.Identity)
@@ -186,7 +194,7 @@ func (s *Service) fromSession(r *http.Request) (User, time.Time, bool, error) {
 	if user.Groups == nil {
 		user.Groups = map[string]struct{}{}
 	}
-	return user, session.Expires, true, nil
+	return user, session, true, nil
 }
 
 // liveGroups reads the memberships of a session the database vouched for.

@@ -165,5 +165,5 @@ func (Profile) TableName() string { return "auth_profiles" }
 // either a runtime "no such table" or a test suite that never exercises the
 // thing it just grew.
 func authModels() []any {
-	return []any{Account{}, Group{}, GroupGrant{}, APIToken{}, Profile{}}
+	return []any{Account{}, Group{}, GroupGrant{}, APIToken{}, Profile{}, ServerSession{}}
 }

@@ -573,6 +573,15 @@ away applies to the next request, at the price of one query per signed-in reques
 from any other mechanism exist only in the cookie, and taking one away takes effect when the
 session expires.
 
+`WithServerSessions` adds a row per session for applications that need to end one early: a single
+sign-on client receiving a logout, or anyone who cannot wait out the lifetime after disabling an
+account. It is opt-in because it spends the property the cookie format was chosen for, that
+replicas agree without sharing anything, though they already share the database. The cookie still
+carries the user; the row only says whether to honor it. A row that cannot be read refuses the
+session, and a cookie naming a row is refused by a service without the option, since neither can
+show it was not revoked. Cookies from before the option was enabled name no row and are honored
+until they expire, so that turning it on is not a mass logout.
+
 ### 7.2 CSRF
 
 Double-submit, no server state: a CSRF cookie (`csrf_token`, or `<prefix>_csrf_token` under an

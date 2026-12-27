@@ -587,6 +587,7 @@ func TestServiceModelsIncludesAllTables(t *testing.T) {
 		"auth_group_grants",
 		"auth_api_tokens",
 		"auth_profiles",
+		"auth_sessions",
 	}
 	for _, name := range want {
 		if !got[name] {

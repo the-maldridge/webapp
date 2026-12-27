@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -31,26 +32,45 @@ var ErrLoginRejected = errors.New("auth: sign-in failed")
 // redirect, a device-code exchange — still has to end up with the same cookie,
 // and a second implementation of that always drifts from the first on an
 // attribute that matters.
+//
+// It is IssueSession for a caller with no use for the context or the ID.
 func (s *Service) Issue(w http.ResponseWriter, u User) error {
-	if u.Identity == "" {
-		return errors.New("auth: cannot issue a session without an identity")
-	}
+	_, err := s.IssueSession(context.Background(), w, u)
+	return err
+}
 
+// IssueSession writes a session cookie for a user and returns the session's ID.
+//
+// With WithServerSessions the session is recorded before the cookie is written,
+// and no cookie is written if that fails. Without it there is no record and the
+// ID is empty.
+func (s *Service) IssueSession(ctx context.Context, w http.ResponseWriter, u User) (string, error) {
 	u.Identity = normalizeIdentity(u.Identity)
+	if u.Identity == "" {
+		return "", errors.New("auth: cannot issue a session without an identity")
+	}
 	if u.Groups == nil {
 		u.Groups = map[string]struct{}{}
 	}
 
 	expires := s.now().Add(s.policy.Lifetime)
-	value, err := s.codec.seal(Session{Expires: expires, User: u})
+	var id string
+	if s.serverSessions {
+		var err error
+		if id, err = s.recordSession(ctx, u, expires); err != nil {
+			return "", err
+		}
+	}
+	value, err := s.codec.seal(Session{Expires: expires, User: u, ID: id})
 	if err != nil {
-		return err
+		return "", err
 	}
 	writeSession(w, s.cookieOptions(), value, expires)
-	return nil
+	return id, nil
 }
 
-// ClearSession expires the session and CSRF cookies.
+// ClearSession expires the session and CSRF cookies in the browser. It does not
+// revoke a server-side session; EndSession does both.
 //
 // Both are cleared. A stale CSRF token is harmless on its own, but leaving it
 // means the next anonymous form on the same browser carries a value bound to
@@ -157,7 +177,7 @@ func (s *Service) LoginHandler(opts LoginOptions) http.HandlerFunc {
 			return
 		}
 
-		if err := s.Issue(w, u); err != nil {
+		if _, err := s.IssueSession(r.Context(), w, u); err != nil {
 			s.logger.ErrorContext(r.Context(), "auth: could not issue a session", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -168,7 +188,8 @@ func (s *Service) LoginHandler(opts LoginOptions) http.HandlerFunc {
 	}
 }
 
-// LogoutHandler returns a handler that clears the session and redirects.
+// LogoutHandler returns a handler that ends the session and redirects. It
+// revokes a server-side session as well as clearing the cookies; see EndSession.
 //
 // Only POST reaches the application state. A logout reachable by GET can be
 // triggered by an <img> tag, which is a nuisance attack rather than a serious
@@ -183,7 +204,10 @@ func (s *Service) LogoutHandler(redirectTo string) http.HandlerFunc {
 			s.deny(w, r, Denial{Kind: DenialForbidden})
 			return
 		}
-		s.ClearSession(w)
+		if err := s.EndSession(w, r); err != nil {
+			s.logger.ErrorContext(r.Context(), "auth: signed out but could not revoke the session",
+				"error", err)
+		}
 		redirectSeeOther(w, target)
 	}
 }

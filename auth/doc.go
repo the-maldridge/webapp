@@ -1,6 +1,6 @@
 // Package auth provides authentication and authorization for a webapp
 // application: accounts stored in the application's own database,
-// stateless encrypted session cookies, CSRF protection, permissions, and
+// encrypted session cookies, CSRF protection, permissions, and
 // the profile row that gives every authenticated identity a stable local
 // key.
 //
@@ -56,14 +56,19 @@
 //
 // # Sessions
 //
-// Sessions are stateless: the user, including its groups, is encrypted into
-// the cookie with AES-GCM and authenticated, so nothing is stored server
-// side and a horizontal fleet needs no shared session store. The exception is
+// By default sessions are stateless: the user, including its groups, is
+// encrypted into the cookie with AES-GCM and authenticated, so nothing is
+// stored server side and replicas need share only the key. The exception is
 // a session from the database mechanism, whose groups are re-read from the
 // store on every request, so revoking a membership applies to the next one.
 // Groups from any other mechanism exist only in the cookie, and a change to
-// them waits for the session to expire. Logout is a short session rather than
-// a server-side deletion, for the same reason.
+// them waits for the session to expire. Signing out clears the browser's
+// cookie, and a copy of it stays valid until it expires.
+//
+// WithServerSessions changes that by recording each session in the database,
+// at the price of one query per signed-in request. A session can then be ended
+// by signing out, by RevokeSession or RevokeSessions, and by disabling or
+// deleting the account.
 //
 // Because a session carries groups, the session key is a secret with root
 // authority over the application: anyone holding it can mint a session for

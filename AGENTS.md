@@ -103,7 +103,10 @@ feature (directory passwords plus revocable database tokens). `SetDisabled` is
 not chain-specific: a disabled account loses its password *and* its database
 tokens (`ErrAccountDisabled`), while an identity with tokens but no account (a
 machine principal) is unaffected. Sessions already issued to a disabled account
-still last until they expire.
+still last until they expire, unless the service has `WithServerSessions`, which
+also ends them on `DeleteAccount`. With it, a session cookie that names a row in
+`auth_sessions` is honored only if that row is live and readable, and
+`LogoutHandler` revokes it.
 
 Mechanism errors are split: an error answering "is this credential correct"
 (`ErrUnknownAccount`, `ErrBadCredential`, `ErrAccountDisabled`, authware's

@@ -113,6 +113,13 @@ type Service struct {
 	// startup failure.
 	production bool
 
+	// serverSessions records issued sessions so they can be revoked.
+	serverSessions bool
+
+	// lastPrune is when expired session rows were last deleted, in Unix
+	// nanoseconds.
+	lastPrune atomic.Int64
+
 	// codec seals and opens session payloads.
 	codec *sessionCodec
 
@@ -571,12 +578,22 @@ func (s *Service) SetPassword(ctx context.Context, identity, password string) er
 }
 
 // SetDisabled turns an account on or off. Disabled accounts cannot
-// authenticate, by password or by any of their API tokens; sessions already
-// issued to them remain valid until they expire, which is the cost of
-// stateless sessions and is documented in the package comment rather than
-// hidden.
+// authenticate, by password or by any of their API tokens.
+//
+// Sessions already issued to them are revoked if the service was built with
+// WithServerSessions. Otherwise they remain valid until they expire, which is
+// the cost of stateless sessions.
 func (s *Service) SetDisabled(ctx context.Context, identity string, disabled bool) error {
-	return s.store.setDisabled(ctx, normalizeIdentity(identity), disabled)
+	identity = normalizeIdentity(identity)
+	if err := s.store.setDisabled(ctx, identity, disabled); err != nil {
+		return err
+	}
+	if disabled && s.serverSessions {
+		if err := s.RevokeSessions(ctx, identity); err != nil {
+			return fmt.Errorf("auth: %q is disabled but its sessions were not revoked: %w", identity, err)
+		}
+	}
+	return nil
 }
 
 // Account returns one account.
@@ -593,9 +610,19 @@ func (s *Service) Accounts(ctx context.Context, limit, offset int) ([]Account, e
 
 // DeleteAccount removes an account and its memberships. It does not touch
 // rows the account owns in application tables, which is why disabling is
-// usually what is wanted.
+// usually what is wanted. With WithServerSessions it also revokes the
+// identity's sessions.
 func (s *Service) DeleteAccount(ctx context.Context, identity string) error {
-	return s.store.deleteAccount(ctx, normalizeIdentity(identity))
+	identity = normalizeIdentity(identity)
+	if err := s.store.deleteAccount(ctx, identity); err != nil {
+		return err
+	}
+	if s.serverSessions {
+		if err := s.RevokeSessions(ctx, identity); err != nil {
+			return fmt.Errorf("auth: %q is deleted but its sessions were not revoked: %w", identity, err)
+		}
+	}
+	return nil
 }
 
 // Grant adds a group membership, idempotently.
