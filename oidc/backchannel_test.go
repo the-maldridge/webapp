@@ -91,6 +91,7 @@ func TestBadLogoutNoticeIsRefused(t *testing.T) {
 		"expired":        token(set("exp", old)),
 		"no expiry":      token(drop("exp")),
 		"a nonce":        token(set("nonce", "n")),
+		"a null nonce":   token(set("nonce", nil)),
 		"no event":       token(drop("events")),
 		"a null event":   token(set("events", map[string]any{"http://schemas.openid.net/event/backchannel-logout": nil})),
 		"names nobody":   token(drop("sub", "sid")),

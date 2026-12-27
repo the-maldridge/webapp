@@ -2,12 +2,10 @@ package oidc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
@@ -28,35 +26,34 @@ const (
 
 // logoutClaims is what a logout token says.
 type logoutClaims struct {
-	Issuer   string                     `json:"iss"`
-	Subject  string                     `json:"sub"`
-	Audience zoidc.Audience             `json:"aud"`
-	IssuedAt int64                      `json:"iat"`
-	Expires  int64                      `json:"exp"`
-	Events   map[string]json.RawMessage `json:"events"`
-	SID      string                     `json:"sid"`
-	Nonce    *string                    `json:"nonce"`
+	zoidc.LogoutTokenClaims
 }
+
+// SetSignatureAlgorithm lets the library's signature check take these claims.
+func (*logoutClaims) SetSignatureAlgorithm(jose.SignatureAlgorithm) {}
 
 // check holds the claims to OpenID Connect Back-Channel Logout 1.0, once the
 // signature has shown who wrote them.
-func (l logoutClaims) check(issuer, clientID string, now time.Time) error {
-	issued, expires := time.Unix(l.IssuedAt, 0), time.Unix(l.Expires, 0)
+func (l *logoutClaims) check(issuer, clientID string, now time.Time) error {
+	issued, expires := l.IssuedAt.AsTime(), l.Expiration.AsTime()
+	// An ID token carries a nonce and no event, and must not pass for this.
+	// The claim is refused whatever its value, null included.
+	_, hasNonce := l.Claims["nonce"]
+	_, isLogout := l.Events[logoutEvent].(map[string]any)
 	switch {
 	case l.Issuer != issuer:
 		return fmt.Errorf("issued by %q", l.Issuer)
 	case !slices.Contains(l.Audience, clientID):
 		return fmt.Errorf("meant for %v", l.Audience)
-	case l.IssuedAt == 0 || issued.After(now.Add(clockSkew)) || now.Sub(issued) > logoutTokenAge:
+	case issued.IsZero() || issued.After(now.Add(clockSkew)) || now.Sub(issued) > logoutTokenAge:
 		return errors.New("not issued recently")
-	case l.Expires == 0 || !now.Before(expires.Add(clockSkew)):
+	case expires.IsZero() || !now.Before(expires.Add(clockSkew)):
 		return errors.New("expired")
-	// An ID token carries a nonce and no event, and must not pass for this.
-	case l.Nonce != nil:
+	case hasNonce:
 		return errors.New("carries a nonce")
-	case !strings.HasPrefix(strings.TrimSpace(string(l.Events[logoutEvent])), "{"):
+	case !isLogout:
 		return errors.New("not a logout event")
-	case l.SID == "" && l.Subject == "":
+	case l.SessionID == "" && l.Subject == "":
 		return errors.New("names neither a session nor a subject")
 	}
 	return nil
@@ -83,25 +80,16 @@ func (c *Client) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	verifier := provider.IDTokenVerifier()
 
-	var algorithms []jose.SignatureAlgorithm
-	for _, alg := range verifier.SupportedSignAlgs {
-		algorithms = append(algorithms, jose.SignatureAlgorithm(alg))
-	}
-	if len(algorithms) == 0 {
-		algorithms = []jose.SignatureAlgorithm{jose.RS256}
-	}
-	signed, err := jose.ParseSigned(r.PostFormValue("logout_token"), algorithms)
-	if err != nil {
-		refuse(http.StatusBadRequest, err)
-		return
-	}
-	payload, err := verifier.KeySet.VerifySignature(ctx, signed)
-	if err != nil {
-		refuse(http.StatusBadRequest, err)
-		return
-	}
+	// Parsed and verified as the library does an ID token: the compact form
+	// only, one signature, and the same algorithms.
+	token := r.PostFormValue("logout_token")
 	var claims logoutClaims
-	if err := json.Unmarshal(payload, &claims); err != nil {
+	payload, err := zoidc.ParseToken(token, &claims)
+	if err != nil {
+		refuse(http.StatusBadRequest, err)
+		return
+	}
+	if err := zoidc.CheckSignature(ctx, token, payload, &claims, verifier.SupportedSignAlgs, verifier.KeySet); err != nil {
 		refuse(http.StatusBadRequest, err)
 		return
 	}
@@ -111,7 +99,7 @@ func (c *Client) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A failure here answers 500, so that the provider tries again.
-	if err := c.endSessions(ctx, claims); err != nil {
+	if err := c.endSessions(ctx, &claims); err != nil {
 		refuse(http.StatusInternalServerError, err)
 		return
 	}
@@ -120,8 +108,8 @@ func (c *Client) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 
 // endSessions ends the session a logout names by "sid", or without one every
 // session of its subject.
-func (c *Client) endSessions(ctx context.Context, claims logoutClaims) error {
-	if claims.SID == "" {
+func (c *Client) endSessions(ctx context.Context, claims *logoutClaims) error {
+	if claims.SessionID == "" {
 		if err := c.svc.RevokeSessions(ctx, claims.Subject); err != nil {
 			return err
 		}
@@ -129,7 +117,7 @@ func (c *Client) endSessions(ctx context.Context, claims logoutClaims) error {
 		return err
 	}
 
-	rows, err := db.G[Session](c.db()).Where("issuer = ? AND provider_sid = ?", claims.Issuer, claims.SID).Find(ctx)
+	rows, err := db.G[Session](c.db()).Where("issuer = ? AND provider_sid = ?", claims.Issuer, claims.SessionID).Find(ctx)
 	if err != nil {
 		return err
 	}
