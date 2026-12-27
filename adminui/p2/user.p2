@@ -13,6 +13,8 @@
   <h2 class="adm-subheading">{{ subjectName|default:identity }}</h2>
   {% if subjectName %}<p class="adm-note adm-mono">{{ identity }}</p>{% endif %}
 
+  {% if disabled %}<p class="adm-warning">This account is disabled.</p>{% endif %}
+
   {% if unreadable %}
   <p class="adm-warning">Could not read groups from {{ unreadable }}. This identity may hold more than is shown.</p>
   {% endif %}
@@ -122,5 +124,29 @@
     <p class="adm-note">There is no local account by this name. Create a principal on the Users page to issue tokens.</p>
     {% endif %}
   </section>
+  {% if hasAccount or sessions %}
+  <section class="adm-section">
+    <h2 class="adm-subheading">Account and sessions</h2>
+    {% if hasAccount %}
+    <p class="adm-note">Disabling refuses this account's password and API tokens{% if sessions %} and ends its sessions here{% else %}; sessions already open last until they expire{% endif %}. It does not block a sign-in that uses neither, such as single sign-on.</p>
+    {% endif %}
+    <div class="adm-actions">
+      {% if sessions %}
+      <form method="POST" action="/ui/admin/user/signout">
+        {{ csrfInput }}
+        <input type="hidden" name="identity" value="{{ identity }}">
+        <button class="adm-button" type="submit">Sign out everywhere</button>
+      </form>
+      {% endif %}
+      {% if hasAccount %}
+      <form method="POST" action="/ui/admin/user/{% if disabled %}enable{% else %}disable{% endif %}">
+        {{ csrfInput }}
+        <input type="hidden" name="identity" value="{{ identity }}">
+        <button class="adm-button" type="submit">{% if disabled %}Enable account{% else %}Disable account{% endif %}</button>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}

@@ -16,6 +16,10 @@ the old and new signatures.
 - **HTTP Basic can be turned off.** `auth.WithoutBasicAuth` leaves passwords
   working in the login handler and `Authenticate`, ignores `Authorization:
   Basic`, and stops inviting it on a 401. Without the option nothing changes.
+- **Disable and sign-out on the `adminui` user page.** An account can be
+  disabled and enabled, and, with server-side sessions, an identity can be
+  signed out of every device. A theme that replaces `user.p2` needs the same
+  forms to pass `adminuitest.Check`.
 - **Applications can issue their own sessions.** `auth.WithSessionMechanism`
   declares the `AuthedBy` an application passes to `IssueSession`. Those
   sessions read their groups from the database on every request, and `adminui`

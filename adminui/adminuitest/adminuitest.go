@@ -135,7 +135,7 @@ func render(t *testing.T, theme string) []rendered {
 		Permissions: []auth.Perm{auth.P("probe", "read"), auth.P("probe", "write")},
 	}
 	a := webapptest.NewApp(t, webapp.WithModule(adminui.Info), webapp.WithModule(probe), webapp.WithTheme(theme))
-	a.InstallAuth(auth.WithMechanism(directory{}), auth.WithMechanism(unlistable{}), auth.WithMechanism(opaque{}))
+	a.InstallAuth(auth.WithMechanism(directory{}), auth.WithMechanism(unlistable{}), auth.WithMechanism(opaque{}), auth.WithServerSessions())
 
 	ctx := context.Background()
 	check := func(err error) {
@@ -174,7 +174,7 @@ func render(t *testing.T, theme string) []rendered {
 	}
 	for _, path := range []string{
 		"/ui/admin/users", "/ui/admin/user?identity=ada", "/ui/admin/user?identity=grace",
-		"/ui/admin/user?identity=nobody", "/ui/admin/user?identity=0190-sso", "/ui/admin/groups", "/ui/admin/group?name=staff",
+		"/ui/admin/user?identity=nobody", "/ui/admin/user?identity=gone", "/ui/admin/user?identity=0190-sso", "/ui/admin/groups", "/ui/admin/group?name=staff",
 	} {
 		add(path, a.Get(path))
 	}
@@ -200,6 +200,7 @@ var facts = []string{
 	"more groups than are shown",
 	"linus", "Could not read users", "more users than are shown", "cannot list its",
 	"database, directory", "Tokens only", "account disabled",
+	"This account is disabled",
 	"Countess Lovelace", "Grace Brewster", "0190-sso",
 }
 

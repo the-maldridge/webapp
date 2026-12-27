@@ -224,17 +224,21 @@ func (m *module) uiUser(w http.ResponseWriter, r *http.Request, svc *auth.Servic
 		m.app.Fail(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	hasAccount := true
-	if _, err := svc.Account(r.Context(), identity); errors.Is(err, auth.ErrUnknownAccount) {
+	hasAccount, disabled := true, false
+	if account, err := svc.Account(r.Context(), identity); errors.Is(err, auth.ErrUnknownAccount) {
 		hasAccount = false
 	} else if err != nil {
 		m.app.Fail(w, r, http.StatusInternalServerError, err)
 		return
+	} else {
+		disabled = account.Disabled
 	}
 	m.app.View(w, r, "@adminui/user.p2", webapp.Context{
 		"identity":      identity,
 		"subjectName":   m.lookupPerson(r, svc, identity).Name,
 		"hasAccount":    hasAccount,
+		"disabled":      disabled,
+		"sessions":      svc.ServerSessions(),
 		"cards":         m.cards(access.direct, access.implied),
 		"others":        m.undeclared(access.direct),
 		"backend":       access.backend,
@@ -281,6 +285,91 @@ func (m *module) uiSaveUser(w http.ResponseWriter, r *http.Request, svc *auth.Se
 		}
 	}
 	m.redirect(r, w, back, auth.FlashSuccess, "Permissions saved.")
+}
+
+// selfDisableMessage explains a refused change.
+const selfDisableMessage = "You cannot disable your own account. Ask another administrator to do it."
+
+// uiDisableUser disables an account, after confirmation.
+func (m *module) uiDisableUser(w http.ResponseWriter, r *http.Request, svc *auth.Service) {
+	identity, ok := m.formIdentity(w, r)
+	if !ok {
+		return
+	}
+	back := userURL(identity)
+	// Refused whatever the operator holds: it would end this session, and
+	// nobody else may be able to turn the account back on.
+	if strings.EqualFold(identity, svc.Info(r).User.Identity) {
+		m.redirect(r, w, back, auth.FlashError, selfDisableMessage)
+		return
+	}
+	if !confirmed(r) {
+		lines := []string{"Refuse its password and its API tokens"}
+		if svc.ServerSessions() {
+			lines = append(lines, "End its sessions in this application")
+		}
+		m.confirm(w, r, "Disable "+m.lookupPerson(r, svc, identity).label(), lines, back)
+		return
+	}
+	if err := svc.SetDisabled(r.Context(), identity, true); err != nil {
+		m.redirect(r, w, back, auth.FlashError, "Could not disable that account: "+err.Error())
+		return
+	}
+	m.redirect(r, w, back, auth.FlashSuccess, "Account disabled.")
+}
+
+// uiEnableUser turns a disabled account back on. It takes nothing away, so it
+// is not confirmed.
+func (m *module) uiEnableUser(w http.ResponseWriter, r *http.Request, svc *auth.Service) {
+	identity, ok := m.formIdentity(w, r)
+	if !ok {
+		return
+	}
+	back := userURL(identity)
+	if err := svc.SetDisabled(r.Context(), identity, false); err != nil {
+		m.redirect(r, w, back, auth.FlashError, "Could not enable that account: "+err.Error())
+		return
+	}
+	m.redirect(r, w, back, auth.FlashSuccess, "Account enabled.")
+}
+
+// uiSignOutUser ends every session an identity holds here, after confirmation.
+func (m *module) uiSignOutUser(w http.ResponseWriter, r *http.Request, svc *auth.Service) {
+	identity, ok := m.formIdentity(w, r)
+	if !ok {
+		return
+	}
+	back := userURL(identity)
+	if !confirmed(r) {
+		lines := []string{"End every session in this application, on every device"}
+		if strings.EqualFold(identity, svc.Info(r).User.Identity) {
+			lines = append(lines, "This is you, so you will have to sign in again")
+		}
+		m.confirm(w, r, "Sign out "+m.lookupPerson(r, svc, identity).label(), lines, back)
+		return
+	}
+	if err := svc.RevokeSessions(r.Context(), identity); err != nil {
+		m.redirect(r, w, back, auth.FlashError, "Could not sign them out: "+err.Error())
+		return
+	}
+	m.redirect(r, w, back, auth.FlashSuccess, "Signed out everywhere.")
+}
+
+// formIdentity reads the identity a form names, answering the request itself
+// when there is none.
+func (m *module) formIdentity(w http.ResponseWriter, r *http.Request) (string, bool) {
+	identity, err := webapp.FormString(r, "identity")
+	if err == nil {
+		identity = strings.ToLower(strings.TrimSpace(identity))
+		if identity == "" {
+			err = errors.New("adminui: no identity named")
+		}
+	}
+	if err != nil {
+		m.app.Fail(w, r, http.StatusBadRequest, err)
+		return "", false
+	}
+	return identity, true
 }
 
 // groupRow is one group on the groups page.
