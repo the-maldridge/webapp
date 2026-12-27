@@ -31,11 +31,11 @@
 
   {% if accounts %}
   <table class="adm-table">
-    <thead><tr><th>Identity</th><th>Signs in with</th></tr></thead>
+    <thead><tr><th>Who</th><th>Signs in with</th></tr></thead>
     <tbody>
       {% for acct in accounts %}
       <tr{% if acct.Disabled %} class="adm-row--inactive"{% endif %}>
-        <td><a href="/ui/admin/user?identity={{ acct.Identity|urlencode }}">{{ acct.Identity }}</a></td>
+        <td><a href="/ui/admin/user?identity={{ acct.Identity|urlencode }}">{{ acct.Name|default:acct.Identity }}</a>{% if acct.Name %} <span class="adm-mono">{{ acct.Identity }}</span>{% endif %}</td>
         <td>{% if acct.Principal %}Tokens only{% else %}{{ acct.Sources|join:", " }}{% endif %}{% if acct.Disabled %} <span class="adm-tag">database account disabled</span>{% endif %}</td>
       </tr>
       {% endfor %}

@@ -54,8 +54,8 @@
     <h2 class="adm-subheading">Members</h2>
     {% if members %}
     <ul class="adm-list">
-      {% for name in members %}
-      <li class="adm-list-item"><a href="/ui/admin/user?identity={{ name|urlencode }}">{{ name }}</a></li>
+      {% for member in memberList %}
+      <li class="adm-list-item"><a href="/ui/admin/user?identity={{ member.Identity|urlencode }}">{{ member.Name|default:member.Identity }}</a>{% if member.Name %} <span class="adm-mono">{{ member.Identity }}</span>{% endif %}</li>
       {% endfor %}
     </ul>
     {% else %}

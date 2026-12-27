@@ -151,6 +151,10 @@ func render(t *testing.T, theme string) []rendered {
 	check(a.Auth.SetDisabled(ctx, "gone", true))
 	_, err := a.Auth.NewPrincipal(ctx, "robot")
 	check(err)
+	// Names: one for an account, and one for a person known only from single
+	// sign-on, who has no account at all.
+	check(a.Auth.SetDisplayName(ctx, "ada", "database", "Countess Lovelace"))
+	check(a.Auth.SetDisplayName(ctx, "0190-sso", auth.MechanismOIDC, "Grace Brewster"))
 	check(a.Auth.GrantGroupPermission(ctx, "staff", "probe:write"))
 	check(a.Auth.GrantGroupPermission(ctx, "staff", "old:grant"))
 	_, err = a.Auth.NewToken(ctx, "ada", "ci", time.Hour)
@@ -170,7 +174,7 @@ func render(t *testing.T, theme string) []rendered {
 	}
 	for _, path := range []string{
 		"/ui/admin/users", "/ui/admin/user?identity=ada", "/ui/admin/user?identity=grace",
-		"/ui/admin/user?identity=nobody", "/ui/admin/groups", "/ui/admin/group?name=staff",
+		"/ui/admin/user?identity=nobody", "/ui/admin/user?identity=0190-sso", "/ui/admin/groups", "/ui/admin/group?name=staff",
 	} {
 		add(path, a.Get(path))
 	}
@@ -196,6 +200,7 @@ var facts = []string{
 	"more groups than are shown",
 	"linus", "Could not read users", "more users than are shown", "cannot list its",
 	"database, directory", "Tokens only", "account disabled",
+	"Countess Lovelace", "Grace Brewster", "0190-sso",
 }
 
 // contents reduces a page to what a browser can do with it: each form's

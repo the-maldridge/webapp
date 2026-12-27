@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -25,6 +26,9 @@ type accountRow struct {
 	// Sources names what accepts a credential for the identity: "database"
 	// for a local password, or a mechanism that lists it.
 	Sources []string
+
+	// Name is what to show for the identity, when one has been recorded.
+	Name string
 
 	// Principal is an account nothing accepts a password for.
 	Principal bool
@@ -53,8 +57,39 @@ func (n *backendNotes) into(c webapp.Context) webapp.Context {
 	return c
 }
 
-// uiUsers lists every identity: the database's accounts, and the users of
-// every backend that can enumerate its own.
+// person is an identity and the name to show for it, which may be empty.
+type person struct{ Identity, Name string }
+
+// label is how a person is written in a sentence. The identity stays, because
+// two people can have one name.
+func (p person) label() string {
+	if p.Name == "" {
+		return p.Identity
+	}
+	return p.Name + " (" + p.Identity + ")"
+}
+
+// sortKey orders people by what a reader sees.
+func sortKey(identity, name string) string {
+	if name == "" {
+		name = identity
+	}
+	return strings.ToLower(name) + "\x00" + identity
+}
+
+// lookupPerson names one identity. A failed lookup is not worth failing a page
+// over: the identity is always there to show.
+func (m *module) lookupPerson(r *http.Request, svc *auth.Service, identity string) person {
+	names, err := svc.DisplayNames(r.Context(), []string{identity})
+	if err != nil {
+		slog.WarnContext(r.Context(), "adminui: could not read a display name", "error", err)
+	}
+	return person{Identity: identity, Name: names[strings.ToLower(strings.TrimSpace(identity))]}
+}
+
+// uiUsers lists every identity: the database's accounts, the users of every
+// backend that can enumerate its own, and whoever has signed in by single
+// sign-on.
 func (m *module) uiUsers(w http.ResponseWriter, r *http.Request, svc *auth.Service) {
 	passwords := slices.Contains(svc.Mechanisms(), "database")
 	found := map[string]*accountRow{}
@@ -85,12 +120,37 @@ func (m *module) uiUsers(w http.ResponseWriter, r *http.Request, svc *auth.Servi
 			found[identity].Sources = append(found[identity].Sources, list.Mechanism)
 		}
 	}
+	for offset := 0; ; offset += accountsPage {
+		profiles, err := svc.Profiles(r.Context(), auth.MechanismOIDC, accountsPage, offset)
+		if err != nil {
+			m.app.Fail(w, r, http.StatusInternalServerError, err)
+			return
+		}
+		for _, p := range profiles {
+			if found[p.Identity] == nil {
+				found[p.Identity] = &accountRow{Identity: p.Identity}
+			}
+			found[p.Identity].Sources = append(found[p.Identity].Sources, auth.MechanismOIDC)
+		}
+		if len(profiles) < accountsPage {
+			break
+		}
+	}
+	names, err := svc.DisplayNames(r.Context(), slices.Collect(maps.Keys(found)))
+	if err != nil {
+		m.app.Fail(w, r, http.StatusInternalServerError, err)
+		return
+	}
 	rows := make([]accountRow, 0, len(found))
-	for _, identity := range slices.Sorted(maps.Keys(found)) {
-		row := *found[identity]
+	for identity, entry := range found {
+		row := *entry
+		row.Name = names[identity]
 		row.Principal = len(row.Sources) == 0
 		rows = append(rows, row)
 	}
+	slices.SortFunc(rows, func(a, b accountRow) int {
+		return strings.Compare(sortKey(a.Identity, a.Name), sortKey(b.Identity, b.Name))
+	})
 	m.app.View(w, r, "@adminui/users.p2", notes.into(webapp.Context{"accounts": rows}))
 }
 
@@ -171,6 +231,7 @@ func (m *module) uiUser(w http.ResponseWriter, r *http.Request, svc *auth.Servic
 	}
 	m.app.View(w, r, "@adminui/user.p2", webapp.Context{
 		"identity":      identity,
+		"subjectName":   m.lookupPerson(r, svc, identity).Name,
 		"hasAccount":    hasAccount,
 		"cards":         m.cards(access.direct, access.implied),
 		"others":        m.undeclared(access.direct),
@@ -201,7 +262,7 @@ func (m *module) uiSaveUser(w http.ResponseWriter, r *http.Request, svc *auth.Se
 			return
 		}
 		if !confirmed(r) {
-			m.confirm(w, r, "Change permissions for "+identity, changes(add, remove), back)
+			m.confirm(w, r, "Change permissions for "+m.lookupPerson(r, svc, identity).label(), changes(add, remove), back)
 			return
 		}
 	}
@@ -308,11 +369,24 @@ func (m *module) uiGroup(w http.ResponseWriter, r *http.Request, svc *auth.Servi
 	if _, err := auth.ParsePerm(group); err == nil {
 		implied[group] = []string{"the group's name"}
 	}
+	names, err := svc.DisplayNames(r.Context(), members)
+	if err != nil {
+		m.app.Fail(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	people := make([]person, 0, len(members))
+	for _, identity := range members {
+		people = append(people, person{Identity: identity, Name: names[identity]})
+	}
+	slices.SortFunc(people, func(a, b person) int {
+		return strings.Compare(sortKey(a.Identity, a.Name), sortKey(b.Identity, b.Name))
+	})
 	m.app.View(w, r, "@adminui/group.p2", webapp.Context{
-		"group":   group,
-		"cards":   m.cards(direct, implied),
-		"others":  m.undeclared(direct),
-		"members": members,
+		"group":      group,
+		"cards":      m.cards(direct, implied),
+		"others":     m.undeclared(direct),
+		"members":    members,
+		"memberList": people,
 	})
 }
 
@@ -414,7 +488,7 @@ func (m *module) uiRemoveMembership(w http.ResponseWriter, r *http.Request, svc 
 		return
 	}
 	if !confirmed(r) {
-		m.confirm(w, r, "Revoke from "+identity, changes(nil, []string{group}), back)
+		m.confirm(w, r, "Revoke from "+m.lookupPerson(r, svc, identity).label(), changes(nil, []string{group}), back)
 		return
 	}
 	if err := svc.Revoke(r.Context(), identity, group); err != nil {
@@ -511,10 +585,11 @@ func (m *module) uiIssueToken(w http.ResponseWriter, r *http.Request, svc *auth.
 		return
 	}
 	m.app.View(w, r, "@adminui/token.p2", webapp.Context{
-		"identity":  identity,
-		"token":     result.Token,
-		"record":    result.Record,
-		"shownOnce": true,
+		"identity":    identity,
+		"subjectName": m.lookupPerson(r, svc, identity).Name,
+		"token":       result.Token,
+		"record":      result.Record,
+		"shownOnce":   true,
 	})
 }
 

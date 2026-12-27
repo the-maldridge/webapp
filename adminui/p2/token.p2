@@ -32,7 +32,7 @@
     <p class="adm-token adm-mono">{{ token }}</p>
 
     <dl class="adm-details">
-      <dt>Identity</dt><dd>{{ identity }}</dd>
+      <dt>Identity</dt><dd>{% if subjectName %}{{ subjectName }} ({{ identity }}){% else %}{{ identity }}{% endif %}</dd>
       <dt>Name</dt><dd>{{ record.Name|default:"(unnamed)" }}</dd>
       <dt>Prefix</dt><dd class="adm-mono">{{ record.Prefix }}</dd>
       {%- if record.ExpiresAt %}
